@@ -196,8 +196,10 @@ class CloudCamWifi:
     address: str
     # Received strength in dBm.
     signal: int | None
-    # The stored networks' names, preferred first.
+    # The stored networks' names, preferred first, and the same names as the
+    # camera gives them (hexadecimal): a name need not be text.
     networks: list[str] = field(default_factory=list)
+    networks_hex: list[str] = field(default_factory=list)
     max_networks: int = 0
     # Requests handled so far, and what became of the last.
     seq: int = 0
@@ -503,6 +505,7 @@ class CloudCamClient:
                 address=str(data.get("address", "")),
                 signal=None if data.get("signal") is None else int(data["signal"]),
                 networks=[_ssid_from_hex(str(name)) for name in data["networks"]],
+                networks_hex=[str(name) for name in data["networks"]],
                 max_networks=int(data.get("max", 0)),
                 seq=int(data.get("seq", 0)),
                 result=str(data.get("result", "")),
@@ -536,22 +539,25 @@ class CloudCamClient:
         )
 
     async def add_wifi(
-        self, key: str, ssid: str, wpa2_key_hex: str, country: str | None
+        self, wifi: CloudCamWifi, ssid: str, wpa2_key_hex: str, country: str | None
     ) -> None:
         """Have the camera store a network beside those it has.
 
-        wpa2_key_hex comes from wpa2_key(): the password itself is not sent.
-        The camera only says that it has received the request; what became
-        of it shows in get_wifi() once "seq" has changed.
+        wifi is what get_wifi() just returned: its key seals the request, and
+        its "seq" ties the request to the list as it is now (the camera
+        refuses one made for an earlier state). wpa2_key_hex comes from
+        wpa2_key(): the password itself is not sent. The camera only says
+        that it has received the request; what became of it shows in
+        get_wifi() once "seq" has changed.
         """
-        text = f"add\n{ssid.encode().hex()}\n{wpa2_key_hex}"
+        text = f"add\n{wifi.seq}\n{ssid.encode().hex()}\n{wpa2_key_hex}"
         if country:
             text += f"\n{country}"
-        await self._wifi_request(key, text)
+        await self._wifi_request(wifi.key, text)
 
-    async def remove_wifi(self, key: str, ssid: str) -> None:
-        """Have the camera forget a stored network."""
-        await self._wifi_request(key, f"remove\n{ssid.encode().hex()}")
+    async def remove_wifi(self, wifi: CloudCamWifi, ssid_hex: str) -> None:
+        """Have the camera forget one stored entry of a network (name in hexadecimal)."""
+        await self._wifi_request(wifi.key, f"remove\n{wifi.seq}\n{ssid_hex}")
 
     async def get_update_state(self) -> CloudCamUpdateState:
         """Read what the camera's updater is doing and what it did last."""

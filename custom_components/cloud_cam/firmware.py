@@ -25,7 +25,9 @@ SIGNATURE_BYTES: Final = 64
 MANIFEST_BYTES: Final = 256
 HEADER_BYTES: Final = len(MAGIC) + SIGNATURE_BYTES + MANIFEST_BYTES
 MANIFEST_NAME_KEY: Final = "name"
-# The largest update a camera takes (12 MiB of image and the header's page).
+# The smallest update a camera takes (no image is under 1 MiB), and the
+# largest (12 MiB of image and the header's page).
+MIN_BYTES: Final = 1024 * 1024
 MAX_BYTES: Final = 12 * 1024 * 1024 + 4096
 # An image's name as the cameras report it under "firmware".
 NAME_RE: Final = re.compile(r"[A-Za-z0-9._-]{1,15}")
@@ -56,13 +58,22 @@ def firmware_path(hass: HomeAssistant) -> Path:
     return Path(hass.config.path(FIRMWARE_DIR, FIRMWARE_FILE))
 
 
+def describe_bytes(update_file: bytes) -> StoredFirmware:
+    """Say what an update file calls itself, from the file's own bytes."""
+    return _describe_header(update_file[:HEADER_BYTES], len(update_file))
+
+
 def _describe(path: Path) -> StoredFirmware:
     """Read what an update file calls itself. Blocking."""
     size = path.stat().st_size
-    if not HEADER_BYTES < size <= MAX_BYTES:
-        raise FirmwareFileError("not the size of an update file")
     with path.open("rb") as file:
         header = file.read(HEADER_BYTES)
+    return _describe_header(header, size)
+
+
+def _describe_header(header: bytes, size: int) -> StoredFirmware:
+    if not MIN_BYTES <= size <= MAX_BYTES:
+        raise FirmwareFileError("not the size of an update file")
     if len(header) != HEADER_BYTES or not header.startswith(MAGIC):
         raise FirmwareFileError("not an update file")
     manifest = header[len(MAGIC) + SIGNATURE_BYTES :].split(b"\0", 1)[0]

@@ -114,7 +114,7 @@
       },
       "wifi": {
         "title": "Add a Wi-Fi network",
-        "description": "The camera remembers up to {max} networks and joins whichever is in range, preferring the one stored last. Adding one does not remove the others, so a mistake here cannot cut the camera off.\n\nStored now: {networks}\nConnected to: {connected} (Wi-Fi is {state})\n\nThe password is turned into the network's key here in Home Assistant and sent to the camera encrypted; the password itself is not sent or stored. WPA2 networks only.",
+        "description": "The camera remembers up to {max} networks and joins whichever is in range, preferring the one stored last. Adding one never removes or replaces another: a name that is already stored, entered with another password, is kept as a second entry beside the first, so a typing mistake cannot cut the camera off.\n\nStored now: {networks}\nConnected to: {connected} (Wi-Fi is {state})\n\nThe password is turned into the network's key here in Home Assistant and sent to the camera encrypted; the password itself is not sent or stored. WPA2 networks only.",
         "data": {
           "wifi_ssid": "Network name",
           "wifi_password": "Password"
@@ -122,7 +122,7 @@
       },
       "wifi_remove": {
         "title": "Remove a Wi-Fi network",
-        "description": "The camera forgets the network you choose. It is connected to: {connected}. Do not remove the network it is connected through unless another stored network is in range, or the camera will be out of reach.",
+        "description": "The camera forgets one stored entry of the network you choose (if the name is stored twice, the entry it is not using). It is connected to: {connected}. A camera without a cable refuses to forget the network it is connected through, and its last network.",
         "data": {
           "wifi_ssid": "Network"
         }
@@ -130,9 +130,11 @@
     },
     "error": {
       "not_firmware": "That is not an update file for these cameras.",
-      "wifi_ssid_length": "A network name has 1 to 32 characters.",
+      "wifi_ssid_length": "A network name has 1 to 32 bytes.",
       "wifi_password_length": "A WPA2 password has 8 to 63 characters.",
-      "wifi_refused": "The camera did not do it: {detail}"
+      "wifi_refused": "The camera did not do it: {detail}",
+      "wifi_busy": "The camera's list of networks changed just now, or it is still working on a request. Try again.",
+      "upload_failed": "The file could not be stored in Home Assistant's configuration folder."
     },
     "abort": {
       "firmware_stored": "The update file {name} is stored. Open a camera's Firmware entity to install it.",
@@ -140,7 +142,8 @@
       "wifi_removed": "The camera has forgotten the network {name}.",
       "wifi_none": "The camera has no Wi-Fi network stored.",
       "not_loaded": "The camera is not set up at the moment. Try again when it is reachable.",
-      "cannot_connect": "The camera did not answer."
+      "cannot_connect": "The camera did not answer.",
+      "wifi_no_answer": "The camera took the request and has not answered since. If it is reached over Wi-Fi it may be changing networks: look at this dialog again in a minute."
     }
   },
   "entity": {
@@ -228,6 +231,9 @@
     },
     "update_timeout": {
       "message": "The camera did not finish the update in time. Look at its Firmware entity again in a while."
+    },
+    "update_interrupted": {
+      "message": "The camera restarted before it had installed the update. It runs what it ran before; try again."
     }
   }
 }

@@ -52,7 +52,9 @@ from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
 from .firmware import (
     SIGNAL_FIRMWARE_STORED,
+    FirmwareFileError,
     StoredFirmware,
+    describe_bytes,
     firmware_path,
     read_stored,
 )
@@ -196,8 +198,14 @@ class CloudCamFirmwareUpdate(CloudCamEntity, UpdateEntity):
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="update_no_file"
             )
-        name = self._stored.name
-        blob = await self.hass.async_add_executor_job(path.read_bytes)
+        try:
+            blob = await self.hass.async_add_executor_job(path.read_bytes)
+            # what is sent is what is named: both from the same bytes
+            name = describe_bytes(blob).name
+        except (OSError, FirmwareFileError) as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="update_no_file"
+            ) from err
         self._installing = True
         self.coordinator.installing = True
         self._attr_in_progress = True
@@ -219,6 +227,7 @@ class CloudCamFirmwareUpdate(CloudCamEntity, UpdateEntity):
 
     async def _async_send_and_follow(self, name: str, blob: bytes) -> None:
         client = self.coordinator.client
+        firmware_before = self.coordinator.info.firmware
         try:
             before = await client.get_update_state()
             if before.state in UPDATE_BUSY_STATES:
@@ -238,32 +247,48 @@ class CloudCamFirmwareUpdate(CloudCamEntity, UpdateEntity):
             ) from err
         self._async_progress(PROGRESS_SENT)
 
+        # What follows must not take a hiccup of the network for a restart, nor
+        # what the camera remembers of an EARLIER update for the fate of this
+        # one. The camera has restarted when its updater's count of files has
+        # gone back (it starts at 0), when it reports another firmware, or
+        # when it stopped answering after it had said "restarting".
         deadline = monotonic() + UPDATE_TIMEOUT
-        taken = False  # the camera's updater has taken our file up
-        away = False  # the camera has restarted (or is restarting)
+        max_seq = before.seq
+        restarted = False
         restarting_seen = False
         failures = 0
         while monotonic() < deadline:
             await asyncio.sleep(
-                UPDATE_POLL_INTERVAL_AWAY if away else UPDATE_POLL_INTERVAL
+                UPDATE_POLL_INTERVAL_AWAY
+                if restarted or restarting_seen or failures
+                else UPDATE_POLL_INTERVAL
             )
             try:
                 info = await client.get_info()
                 state = await client.get_update_state()
+            except CloudCamAuthError as err:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="auth_failed"
+                ) from err
             except CloudCamError as err:
                 failures += 1
                 if restarting_seen or failures >= UPDATE_FAILURES_MEAN_RESTART:
-                    away = True
                     self._async_progress(PROGRESS_RESTARTING)
                 LOGGER.debug("No answer from the camera during its update: %s", err)
                 continue
+            had_been_silent = failures > 0
             failures = 0
             self._last = state
-            if away or state.seq != before.seq:
-                taken = True
-            if not taken:
-                continue
-            if not away:
+            if (
+                state.seq < max_seq
+                or info.firmware != firmware_before
+                or (restarting_seen and had_been_silent)
+            ):
+                restarted = True
+            max_seq = max(max_seq, state.seq)
+            if not restarted:
+                if state.seq == before.seq:
+                    continue  # our file has not been taken up yet
                 if state.state in (UPDATE_STATE_REFUSED, UPDATE_STATE_FAILED):
                     raise HomeAssistantError(
                         translation_domain=DOMAIN,
@@ -275,18 +300,20 @@ class CloudCamFirmwareUpdate(CloudCamEntity, UpdateEntity):
                 if state.state in PROGRESS_BY_STATE:
                     self._async_progress(PROGRESS_BY_STATE[state.state])
                 continue
-            # The camera is back from its restart.
+            # The camera is back from a restart.
+            if state.last_name != name:
+                # It restarted, and its note of the last update is not ours:
+                # it never got as far as installing this one.
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="update_interrupted"
+                )
             if state.last_result == UPDATE_RESULT_NOT_RUNNING:
                 raise HomeAssistantError(
                     translation_domain=DOMAIN,
                     translation_key="update_went_back",
                     translation_placeholders={"name": name, "firmware": info.firmware},
                 )
-            if (
-                state.last_name == name
-                and state.last_result == UPDATE_RESULT_INSTALLED
-                and info.firmware == name
-            ):
+            if state.last_result == UPDATE_RESULT_INSTALLED and info.firmware == name:
                 return
             if state.last_result == UPDATE_RESULT_TRIAL:
                 self._async_progress(PROGRESS_TRIAL)

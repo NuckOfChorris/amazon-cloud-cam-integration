@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from http import HTTPStatus
 from collections.abc import Mapping
 from ipaddress import IPv4Address
 import secrets
@@ -41,6 +42,8 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .api import (
     WIFI_PASSWORD_MAX,
+    CloudCamResponseError,
+    CloudCamWifi,
     WIFI_PASSWORD_MIN,
     WIFI_RESULT_REMOVED,
     WIFI_RESULT_STORED,
@@ -485,11 +488,26 @@ class CloudCamOptionsFlow(OptionsFlowWithReload):
             menu_options=[step for step, needs in OPTIONS_MENU.items() if api >= needs],
         )
 
+    async def _async_wifi_or_none(self, client: CloudCamClient) -> CloudCamWifi | None:
+        """Read the camera's Wi-Fi state, or None when it does not answer."""
+        try:
+            return await client.get_wifi()
+        except CloudCamError:
+            return None
+
     async def _async_wifi_result(self, client: CloudCamClient, seq: int) -> str | None:
-        """Wait for the camera to deal with a Wi-Fi request; return what it says."""
+        """Wait for the camera to deal with a Wi-Fi request; return what it says.
+
+        None when it did not say in time. A camera that is reached over Wi-Fi
+        may be out of reach for a moment right after a change: that is not an
+        error, so a failed look is simply followed by the next.
+        """
         for _ in range(int(WIFI_RESULT_TIMEOUT / WIFI_RESULT_INTERVAL)):
             await asyncio.sleep(WIFI_RESULT_INTERVAL)
-            wifi = await client.get_wifi()
+            try:
+                wifi = await client.get_wifi()
+            except CloudCamError:
+                continue
             if wifi.seq != seq:
                 return wifi.result
         return None
@@ -503,25 +521,35 @@ class CloudCamOptionsFlow(OptionsFlowWithReload):
             return self.async_abort(reason="not_loaded")
         errors: dict[str, str] = {}
         detail = NOTHING
+        wifi_before = await self._async_wifi_or_none(client)
+        if wifi_before is None:
+            return self.async_abort(reason="cannot_connect")
+        wifi = wifi_before
         try:
-            wifi = await client.get_wifi()
             if user_input is not None:
                 ssid = user_input[CONF_WIFI_SSID]
                 password = user_input[CONF_WIFI_PASSWORD]
                 if not 0 < len(ssid.encode()) <= WIFI_SSID_MAX_BYTES:
                     errors[CONF_WIFI_SSID] = "wifi_ssid_length"
-                elif not WIFI_PASSWORD_MIN <= len(password) <= WIFI_PASSWORD_MAX:
+                elif not WIFI_PASSWORD_MIN <= len(password.encode()) <= WIFI_PASSWORD_MAX:
                     errors[CONF_WIFI_PASSWORD] = "wifi_password_length"
                 else:
                     key = await self.hass.async_add_executor_job(wpa2_key, ssid, password)
-                    await client.add_wifi(wifi.key, ssid, key, self.hass.config.country)
+                    await client.add_wifi(wifi, ssid, key, self.hass.config.country)
                     result = await self._async_wifi_result(client, wifi.seq)
                     if result == WIFI_RESULT_STORED:
                         return self.async_abort(
                             reason="wifi_stored", description_placeholders={"name": ssid}
                         )
+                    if result is None:
+                        return self.async_abort(reason="wifi_no_answer")
                     errors["base"] = "wifi_refused"
-                    detail = result or NOTHING
+                    detail = result
+        except CloudCamResponseError as err:
+            if err.status != HTTPStatus.CONFLICT:
+                return self.async_abort(reason="cannot_connect")
+            errors["base"] = "wifi_busy"
+            wifi = await self._async_wifi_or_none(client) or wifi_before
         except CloudCamError:
             return self.async_abort(reason="cannot_connect")
         return self.async_show_form(
@@ -553,21 +581,33 @@ class CloudCamOptionsFlow(OptionsFlowWithReload):
             return self.async_abort(reason="not_loaded")
         errors: dict[str, str] = {}
         detail = NOTHING
+        wifi = await self._async_wifi_or_none(client)
+        if wifi is None:
+            return self.async_abort(reason="cannot_connect")
+        if not wifi.networks:
+            return self.async_abort(reason="wifi_none")
         try:
-            wifi = await client.get_wifi()
-            if not wifi.networks:
-                return self.async_abort(reason="wifi_none")
             if user_input is not None:
-                ssid = user_input[CONF_WIFI_SSID]
-                await client.remove_wifi(wifi.key, ssid)
+                ssid_hex = user_input[CONF_WIFI_SSID]
+                await client.remove_wifi(wifi, ssid_hex)
                 result = await self._async_wifi_result(client, wifi.seq)
                 if result == WIFI_RESULT_REMOVED:
                     return self.async_abort(
-                        reason="wifi_removed", description_placeholders={"name": ssid}
+                        reason="wifi_removed",
+                        description_placeholders={
+                            "name": bytes.fromhex(ssid_hex).decode("utf-8", "replace")
+                        },
                     )
+                if result is None:
+                    return self.async_abort(reason="wifi_no_answer")
                 errors["base"] = "wifi_refused"
-                detail = result or NOTHING
-        except CloudCamError:
+                detail = result
+                wifi = await self._async_wifi_or_none(client) or wifi
+        except CloudCamResponseError as err:
+            if err.status != HTTPStatus.CONFLICT:
+                return self.async_abort(reason="cannot_connect")
+            errors["base"] = "wifi_busy"
+        except (CloudCamError, ValueError):
             return self.async_abort(reason="cannot_connect")
         connected = (
             wifi.networks[wifi.current]
@@ -580,9 +620,14 @@ class CloudCamOptionsFlow(OptionsFlowWithReload):
                 {
                     probatio.Required(CONF_WIFI_SSID): SelectSelector(
                         SelectSelectorConfig(
+                            # the value is the name as the camera has it (it
+                            # need not be text); a name stored twice, with
+                            # two keys, is offered once
                             options=[
-                                SelectOptionDict(value=name, label=name)
-                                for name in wifi.networks
+                                SelectOptionDict(value=name_hex, label=name)
+                                for name_hex, name in dict(
+                                    zip(wifi.networks_hex, wifi.networks, strict=False)
+                                ).items()
                             ]
                         )
                     )
@@ -617,6 +662,8 @@ class CloudCamOptionsFlow(OptionsFlowWithReload):
                 )
             except FirmwareFileError:
                 errors["base"] = "not_firmware"
+            except OSError:
+                errors["base"] = "upload_failed"
             else:
                 async_dispatcher_send(self.hass, SIGNAL_FIRMWARE_STORED)
                 return self.async_abort(
