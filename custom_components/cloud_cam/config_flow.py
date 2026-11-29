@@ -23,9 +23,13 @@ from homeassistant.const import (
     CONF_SCAN_INTERVAL,
     CONF_USERNAME,
 )
-from homeassistant.core import callback
+from homeassistant.components.file_upload import process_uploaded_file
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.selector import (
+    FileSelector,
+    FileSelectorConfig,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -42,6 +46,14 @@ from .api import (
     CloudCamInfo,
     async_claim,
     async_get_claim_state,
+)
+from .firmware import (
+    FIRMWARE_SUFFIX,
+    SIGNAL_FIRMWARE_STORED,
+    FirmwareFileError,
+    StoredFirmware,
+    firmware_path,
+    store,
 )
 from .const import (
     CLAIM_PASSWORD_BYTES,
@@ -79,6 +91,16 @@ CONNECTION_SCHEMA = probatio.Schema(
         probatio.Required(CONF_HOST): TextSelector(),
         probatio.Required(CONF_PORT, default=DEFAULT_PORT): probatio.Port(),
         **LOGIN_FIELDS,
+    }
+)
+# The steps of the options dialog, in the order of its menu.
+OPTIONS_MENU = ["settings", "firmware"]
+CONF_FIRMWARE_FILE = "firmware_file"
+FIRMWARE_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(CONF_FIRMWARE_FILE): FileSelector(
+            FileSelectorConfig(accept=FIRMWARE_SUFFIX)
+        ),
     }
 )
 OPTIONS_SCHEMA = probatio.Schema(
@@ -394,18 +416,55 @@ class CloudCamConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
+def _store_uploaded_firmware(hass: HomeAssistant, file_id: str) -> StoredFirmware:
+    """Keep an uploaded update file for the cameras. Blocking."""
+    with process_uploaded_file(hass, file_id) as path:
+        return store(path, firmware_path(hass))
+
+
 class CloudCamOptionsFlow(OptionsFlowWithReload):
-    """Change the polling interval; the entry reloads when it changes."""
+    """The camera's options: the polling interval, and a firmware file.
+
+    The entry reloads when the polling interval changes.
+    """
 
     async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask what to do."""
+        return self.async_show_menu(step_id="init", menu_options=OPTIONS_MENU)
+
+    async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Ask for the polling interval."""
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         return self.async_show_form(
-            step_id="init",
+            step_id="settings",
             data_schema=self.add_suggested_values_to_schema(
                 OPTIONS_SCHEMA, self.config_entry.options
             ),
+        )
+
+    async def async_step_firmware(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Take an update file and keep it; the Firmware entities offer it."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                stored = await self.hass.async_add_executor_job(
+                    _store_uploaded_firmware, self.hass, user_input[CONF_FIRMWARE_FILE]
+                )
+            except FirmwareFileError:
+                errors["base"] = "not_firmware"
+            else:
+                async_dispatcher_send(self.hass, SIGNAL_FIRMWARE_STORED)
+                return self.async_abort(
+                    reason="firmware_stored",
+                    description_placeholders={"name": stored.name},
+                )
+        return self.async_show_form(
+            step_id="firmware", data_schema=FIRMWARE_SCHEMA, errors=errors
         )

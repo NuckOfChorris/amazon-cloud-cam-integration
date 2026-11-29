@@ -87,13 +87,33 @@
     "step": {
       "init": {
         "title": "Cloud Cam options",
+        "menu_options": {
+          "settings": "Settings",
+          "firmware": "Upload a firmware file"
+        }
+      },
+      "settings": {
+        "title": "Cloud Cam settings",
         "data": {
           "scan_interval": "Polling interval (seconds)"
         },
         "data_description": {
           "scan_interval": "How often the camera's values are read, from 5 to 300 seconds."
         }
+      },
+      "firmware": {
+        "title": "Upload a firmware file",
+        "description": "Choose an update file (.ccupdate) made and signed with the firmware project's tools. Home Assistant keeps it; every camera that runs another firmware then offers it under its Firmware entity. Nothing is sent to a camera until you press Install there.",
+        "data": {
+          "firmware_file": "Update file"
+        }
       }
+    },
+    "error": {
+      "not_firmware": "That is not an update file for these cameras."
+    },
+    "abort": {
+      "firmware_stored": "The update file {name} is stored. Open a camera's Firmware entity to install it."
     }
   },
   "entity": {
@@ -135,6 +155,11 @@
       "ir_fixed": {
         "name": "Fixed infrared brightness"
       }
+    },
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
     }
   },
   "exceptions": {
@@ -155,6 +180,21 @@
     },
     "conversion_timeout": {
       "message": "Converting the media to sound for the camera took too long."
+    },
+    "update_busy": {
+      "message": "The camera is installing an update already."
+    },
+    "update_no_file": {
+      "message": "There is no update file. Upload one in the integration's options first."
+    },
+    "update_refused": {
+      "message": "The camera did not install the update: {detail}"
+    },
+    "update_went_back": {
+      "message": "The update {name} did not work: the camera has returned to {firmware} by itself."
+    },
+    "update_timeout": {
+      "message": "The camera did not finish the update in time. Look at its Firmware entity again in a while."
     }
   }
 }

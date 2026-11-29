@@ -25,7 +25,7 @@ from .api import (
     CloudCamInfo,
     CloudCamStatus,
 )
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, LOGGER
+from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, INFO_REFRESH_READS, LOGGER
 
 type CloudCamConfigEntry = ConfigEntry[CloudCamCoordinator]
 
@@ -35,6 +35,10 @@ class CloudCamCoordinator(DataUpdateCoordinator[CloudCamStatus]):
 
     config_entry: CloudCamConfigEntry
     info: CloudCamInfo
+    # Set by the firmware entity while it sees an update through: the camera
+    # changing under us is then its business.
+    installing: bool = False
+    _reads_since_info: int = 0
 
     def __init__(self, hass: HomeAssistant, entry: CloudCamConfigEntry) -> None:
         """Set up the client and the polling interval."""
@@ -81,7 +85,35 @@ class CloudCamCoordinator(DataUpdateCoordinator[CloudCamStatus]):
 
     async def _async_update_data(self) -> CloudCamStatus:
         """Read the camera's current values."""
+        self._reads_since_info += 1
+        if not self.installing and (
+            not self.last_update_success
+            or self._reads_since_info >= INFO_REFRESH_READS
+        ):
+            await self._async_look_for_new_firmware()
         return await self._async_read(self.client.get_status())
+
+    async def _async_look_for_new_firmware(self) -> None:
+        """Read what the camera is again; set the entry up afresh if it changed.
+
+        The camera may have been given other firmware while we were not
+        looking: its entities and abilities are then no longer what we set up.
+        """
+        info = await self._async_read(self.client.get_info())
+        self._reads_since_info = 0
+        if info.id != self.config_entry.unique_id:
+            raise UpdateFailed(
+                translation_domain=DOMAIN, translation_key="wrong_device"
+            )
+        if (info.firmware, info.api) != (self.info.firmware, self.info.api):
+            LOGGER.info(
+                "%s now runs %s (was %s): setting it up again",
+                self.config_entry.title,
+                info.firmware,
+                self.info.firmware,
+            )
+            self.info = info
+            self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
 
     async def async_write(self, request: Awaitable[None]) -> None:
         """Send one change to the camera, then read back the camera's own values."""

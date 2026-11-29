@@ -11,6 +11,7 @@
   "config_flow": true,
   "dependencies": [
     "ffmpeg",
+    "file_upload",
     "stream"
   ],
   "documentation": "https://github.com/NuckOfChorris/ha-cloud-cam-integration",
@@ -20,7 +21,7 @@
   "requirements": [
     "PyNaCl>=1.5.0"
   ],
-  "version": "0.3.0",
+  "version": "0.4.0",
   "zeroconf": [
     "_cloudcam._tcp.local."
   ]

@@ -17,6 +17,7 @@ from nacl.utils import random as random_bytes
 CONNECT_TIMEOUT: Final = 5.0
 REQUEST_TIMEOUT: Final = 10.0
 PLAY_TIMEOUT: Final = 30.0
+UPLOAD_TIMEOUT: Final = 180.0
 
 SPEAKER_VOLUME_MAX: Final = 100
 MIC_VOLUME_MAX: Final = 12
@@ -38,9 +39,28 @@ PATH_IR_FIXED: Final = "/ir-fixed"
 PATH_IR_LEVEL: Final = "/ir-level"
 PATH_IDENTIFY: Final = "/identify"
 PATH_CLAIM: Final = "/claim"
+PATH_UPDATE: Final = "/update"
+
+# What the camera's updater says it is doing (GET /update, "state").
+UPDATE_STATE_IDLE: Final = "idle"
+UPDATE_STATE_CHECKING: Final = "checking"
+UPDATE_STATE_WRITING: Final = "writing"
+UPDATE_STATE_RESTARTING: Final = "restarting"
+UPDATE_STATE_REFUSED: Final = "refused"
+UPDATE_STATE_FAILED: Final = "failed"
+UPDATE_BUSY_STATES: Final = (
+    UPDATE_STATE_CHECKING,
+    UPDATE_STATE_WRITING,
+    UPDATE_STATE_RESTARTING,
+)
+# What became of the last update it installed ("last_result").
+UPDATE_RESULT_TRIAL: Final = "trial"
+UPDATE_RESULT_INSTALLED: Final = "installed"
+UPDATE_RESULT_NOT_RUNNING: Final = "not-running"
 
 CONTENT_TYPE_TEXT: Final = "text/plain"
 CONTENT_TYPE_WAV: Final = "audio/wav"
+CONTENT_TYPE_BINARY: Final = "application/octet-stream"
 
 
 class CloudCamError(Exception):
@@ -82,6 +102,26 @@ class CloudCamInfo:
     firmware: str
     rtsp_port: int
     api: int
+
+
+@dataclass(frozen=True, slots=True)
+class CloudCamUpdateState:
+    """The answer of GET /update."""
+
+    # idle, checking, writing, restarting, refused or failed.
+    state: str
+    # Why, for refused and failed.
+    detail: str
+    # The image of the update file in hand, if any.
+    name: str
+    # How many update files the updater has taken up since the camera
+    # started: it changes when a file that was sent is being looked at.
+    seq: int
+    # The last update that was installed, the slot it went to, and what
+    # became of it: trial, installed or not-running.
+    last_name: str
+    last_slot: str
+    last_result: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,8 +270,9 @@ class CloudCamClient:
         content_type: str | None = None,
         params: dict[str, Any] | None = None,
         timeout: float = REQUEST_TIMEOUT,
+        expected: HTTPStatus = HTTPStatus.OK,
     ) -> httpx2.Response:
-        """Send one request and return the camera's 200 answer."""
+        """Send one request and return the camera's answer if it is the expected one."""
         # The camera closes the connection after each answer; say so up front
         # so that no connection is kept for reuse.
         headers = {"Connection": "close"}
@@ -252,7 +293,7 @@ class CloudCamClient:
             raise CloudCamConnectionError(str(err) or type(err).__name__) from err
         if response.status_code == HTTPStatus.UNAUTHORIZED:
             raise CloudCamAuthError("The camera rejected the user name or password")
-        if response.status_code != HTTPStatus.OK:
+        if response.status_code != expected:
             raise CloudCamResponseError(
                 f"{method} {path} answered {response.status_code}",
                 response.status_code,
@@ -362,6 +403,43 @@ class CloudCamClient:
     async def set_ir_level(self, level: int) -> None:
         """Set the infrared LEDs' level (0-100), used while it is held."""
         await self._put_text(PATH_IR_LEVEL, str(level))
+
+    async def get_update_state(self) -> CloudCamUpdateState:
+        """Read what the camera's updater is doing and what it did last."""
+        data = await self._get_json(PATH_UPDATE)
+        try:
+            return CloudCamUpdateState(
+                state=str(data["state"]),
+                detail=str(data.get("detail", "")),
+                name=str(data.get("name", "")),
+                seq=int(data.get("seq", 0)),
+                last_name=str(data.get("last_name", "")),
+                last_slot=str(data.get("last_slot", "")),
+                last_result=str(data.get("last_result", "")),
+            )
+        except (KeyError, TypeError, ValueError) as err:
+            raise CloudCamResponseError(
+                f"Unexpected answer from {PATH_UPDATE}"
+            ) from err
+
+    async def send_update(self, update_file: bytes) -> None:
+        """Hand the camera a signed update file.
+
+        The camera only says that it has received it. Whether it installs
+        it shows in get_update_state() afterwards: wait for "seq" to change.
+        """
+        # Log in afresh with a small request first: the upload then carries a
+        # login the camera accepts, and the file is sent only once.
+        self._auth = self._new_auth()
+        await self.get_status()
+        await self._request(
+            "POST",
+            PATH_UPDATE,
+            content=update_file,
+            content_type=CONTENT_TYPE_BINARY,
+            timeout=UPLOAD_TIMEOUT,
+            expected=HTTPStatus.ACCEPTED,
+        )
 
     async def identify(self) -> None:
         """Flash the front light for a few seconds."""
