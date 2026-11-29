@@ -192,6 +192,12 @@ class CloudCamFirmwareUpdate(CloudCamEntity, UpdateEntity):
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="update_busy"
             )
+        if self.coordinator.data.privacy:
+            # The camera keeps a new image only when it has seen it work,
+            # picture included, and says no itself while it has none.
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="update_privacy"
+            )
         path = firmware_path(self.hass)
         await self._async_read_stored()
         if self._stored is None:

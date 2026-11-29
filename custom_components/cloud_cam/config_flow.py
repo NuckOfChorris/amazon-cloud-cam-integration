@@ -71,9 +71,15 @@ from .const import (
     API_WITH_UPDATE,
     API_WITH_WIFI,
     CONF_MOTION_INTERVAL,
+    CONF_SET_CLOCK,
+    CONF_SIREN_DURATION,
     DEFAULT_MOTION_INTERVAL,
+    DEFAULT_SET_CLOCK,
+    DEFAULT_SIREN_DURATION,
     MAX_MOTION_INTERVAL,
+    MAX_SIREN_DURATION,
     MIN_MOTION_INTERVAL,
+    MIN_SIREN_DURATION,
     WIFI_RESULT_INTERVAL,
     WIFI_RESULT_TIMEOUT,
     CLAIM_PASSWORD_BYTES,
@@ -155,6 +161,13 @@ OPTIONS_SCHEMA = probatio.Schema(
             probatio.Coerce(int),
             probatio.Range(min=MIN_MOTION_INTERVAL, max=MAX_MOTION_INTERVAL),
         ),
+        probatio.Required(
+            CONF_SIREN_DURATION, default=DEFAULT_SIREN_DURATION
+        ): probatio.All(
+            probatio.Coerce(int),
+            probatio.Range(min=MIN_SIREN_DURATION, max=MAX_SIREN_DURATION),
+        ),
+        probatio.Required(CONF_SET_CLOCK, default=DEFAULT_SET_CLOCK): bool,
     }
 )
 

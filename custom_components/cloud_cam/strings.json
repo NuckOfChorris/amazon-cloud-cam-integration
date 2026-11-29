@@ -98,11 +98,15 @@
         "title": "Cloud Cam settings",
         "data": {
           "scan_interval": "Polling interval (seconds)",
-          "motion_interval": "Motion polling interval (seconds)"
+          "motion_interval": "Motion polling interval (seconds)",
+          "siren_duration": "Siren duration (seconds)",
+          "set_clock": "Keep the camera's clock right"
         },
         "data_description": {
           "scan_interval": "How often the camera's values are read, from 5 to 300 seconds.",
-          "motion_interval": "How often the camera is asked whether something moves, from 1 to 9 seconds. The camera holds motion for ten seconds, so nothing is missed."
+          "motion_interval": "How often the camera is asked whether something moves, from 1 to 9 seconds. The camera holds motion for ten seconds, so nothing is missed.",
+          "siren_duration": "How long the siren sounds when it is switched on without a duration, from 1 to 240 seconds.",
+          "set_clock": "The camera has no clock that keeps time across a restart. With this on, Home Assistant sets it whenever it is more than five seconds out."
         }
       },
       "firmware": {
@@ -153,6 +157,14 @@
       },
       "motion": {
         "name": "Motion"
+      },
+      "night": {
+        "name": "Night vision active"
+      }
+    },
+    "light": {
+      "lamp": {
+        "name": "Front light"
       }
     },
     "media_player": {
@@ -172,6 +184,17 @@
       },
       "motion_sensitivity": {
         "name": "Motion sensitivity"
+      },
+      "bitrate": {
+        "name": "Bitrate"
+      },
+      "frame_rate": {
+        "name": "Frame rate",
+        "unit_of_measurement": "fps"
+      },
+      "key_frame_distance": {
+        "name": "Key frame distance",
+        "unit_of_measurement": "frames"
       }
     },
     "select": {
@@ -184,12 +207,43 @@
         }
       }
     },
+    "sensor": {
+      "last_restart": {
+        "name": "Last restart"
+      },
+      "memory_free": {
+        "name": "Free memory"
+      },
+      "motion_level": {
+        "name": "Motion level"
+      },
+      "tmp_used": {
+        "name": "RAM disk used"
+      },
+      "wifi_network": {
+        "name": "Wi-Fi network"
+      }
+    },
+    "siren": {
+      "siren": {
+        "name": "Siren"
+      }
+    },
     "switch": {
       "status_light": {
         "name": "Status light"
       },
       "ir_fixed": {
         "name": "Fixed infrared brightness"
+      },
+      "privacy": {
+        "name": "Privacy"
+      },
+      "flip": {
+        "name": "Flip picture"
+      },
+      "mirror": {
+        "name": "Mirror picture"
       }
     },
     "update": {
@@ -234,6 +288,12 @@
     },
     "update_interrupted": {
       "message": "The camera restarted before it had installed the update. It runs what it ran before; try again."
+    },
+    "update_privacy": {
+      "message": "Switch the camera's privacy off first: it only keeps new firmware once it has seen it work, picture included."
+    },
+    "unknown_tone": {
+      "message": "The siren has no tone \"{tone}\". It has: {tones}."
     }
   }
 }

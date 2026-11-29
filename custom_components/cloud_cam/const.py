@@ -13,6 +13,8 @@ MODEL: Final = "Cloud Cam (PB04JL)"
 
 CONF_RTSP_PORT: Final = "rtsp_port"
 CONF_MOTION_INTERVAL: Final = "motion_interval"
+CONF_SET_CLOCK: Final = "set_clock"
+CONF_SIREN_DURATION: Final = "siren_duration"
 
 # From this version of the camera's control service on, /status reports the
 # viewers and the status light, and /status-light and /identify exist.
@@ -27,6 +29,10 @@ API_WITH_WIFI: Final = 5
 # From this version on the camera reports motion: /motion, and the motion
 # sensitivity in /status.
 API_WITH_MOTION: Final = 6
+# From this version on: the picture settings (flip, mirror, bitrate, key-frame
+# distance, frame rate), privacy, the front light as a lamp, /health, /time,
+# and night, light_level in /status.
+API_WITH_PICTURE: Final = 7
 
 # Claiming: Home Assistant gives an unclaimed camera a login of its own making.
 CLAIM_USERNAME: Final = "hass"
@@ -62,6 +68,17 @@ MAX_SCAN_INTERVAL: Final = 300
 DEFAULT_MOTION_INTERVAL: Final = 2
 MIN_MOTION_INTERVAL: Final = 1
 MAX_MOTION_INTERVAL: Final = 9
+
+# The camera has no clock that survives a restart. Unless switched off in the
+# options, Home Assistant sets it whenever it is this many seconds out.
+DEFAULT_SET_CLOCK: Final = True
+CLOCK_TOLERANCE: Final = 5
+
+# The siren: seconds a sound lasts when the action names no duration. The
+# longest sound the camera takes in one piece is a little over four minutes.
+DEFAULT_SIREN_DURATION: Final = 30
+MIN_SIREN_DURATION: Final = 1
+MAX_SIREN_DURATION: Final = 240
 
 # Storing or removing a Wi-Fi network: seconds between two looks at the
 # camera's answer, and how long to wait for it.

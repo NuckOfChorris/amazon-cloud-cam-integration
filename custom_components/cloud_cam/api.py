@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 import hashlib
 from http import HTTPStatus
@@ -24,6 +25,16 @@ SPEAKER_VOLUME_MAX: Final = 100
 MIC_VOLUME_MAX: Final = 12
 IR_LEVEL_MAX: Final = 100
 MOTION_SENSITIVITY_MAX: Final = 100
+# The encoder's settings, as the camera takes them: kbit/s, frames between
+# two key frames, frames a second.
+BITRATE_MIN: Final = 200
+BITRATE_MAX: Final = 8000
+KEY_FRAME_DISTANCE_MIN: Final = 5
+KEY_FRAME_DISTANCE_MAX: Final = 300
+FRAME_RATE_MIN: Final = 1
+FRAME_RATE_MAX: Final = 30
+# One of the three parts of a colour.
+COLOUR_MAX: Final = 255
 
 # A Wi-Fi network's name is 1 to 32 bytes; a WPA2 password 8 to 63 characters.
 WIFI_SSID_MAX_BYTES: Final = 32
@@ -57,6 +68,16 @@ PATH_UPDATE: Final = "/update"
 PATH_MOTION: Final = "/motion"
 PATH_MOTION_SENSITIVITY: Final = "/motion-sensitivity"
 PATH_WIFI: Final = "/wifi"
+PATH_FLIP: Final = "/flip"
+PATH_MIRROR: Final = "/mirror"
+PATH_BITRATE: Final = "/bitrate"
+PATH_KEY_FRAME_DISTANCE: Final = "/key-frame-distance"
+PATH_FRAME_RATE: Final = "/frame-rate"
+PATH_PRIVACY: Final = "/privacy"
+PATH_LIGHT: Final = "/light"
+PATH_LIGHT_COLOUR: Final = "/light-colour"
+PATH_HEALTH: Final = "/health"
+PATH_TIME: Final = "/time"
 
 # What the camera's updater says it is doing (GET /update, "state").
 UPDATE_STATE_IDLE: Final = "idle"
@@ -169,6 +190,40 @@ class CloudCamStatus:
     ir_level: int | None = None
     # Not reported before api 6: None then.
     motion_sensitivity: int | None = None
+    # Not reported before api 7: None then.
+    # Whether the picture is in night vision now, and the light sensor's
+    # reading in lux; each None too when the camera cannot tell (no picture).
+    night: bool | None = None
+    light_level: int | None = None
+    flip: bool | None = None
+    mirror: bool | None = None
+    bitrate: int | None = None
+    key_frame_distance: int | None = None
+    frame_rate: int | None = None
+    # Picture and microphone switched off.
+    privacy: bool | None = None
+    # The front light used as a lamp, and its colour (red, green, blue; the
+    # brightness is in the numbers).
+    light: bool | None = None
+    light_colour: tuple[int, int, int] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CloudCamHealth:
+    """The answer of /health."""
+
+    # Seconds since the camera started.
+    uptime: int
+    # Seconds since 1970 by the camera's own clock, which starts in the past
+    # at every restart, and whether the camera lets it be set.
+    time: int
+    clock_settable: bool
+    # Degrees Celsius on its board; None without a reading.
+    temperature: float | None
+    # Memory that is free or only used as cache, in kB.
+    memory_free: int
+    # Per cent of its RAM disk in use; None without a reading.
+    tmp_used: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,6 +261,19 @@ class CloudCamWifi:
     result: str = ""
     # The camera's public key for a request (64 hex digits).
     key: str = ""
+
+
+def _optional[_T](data: dict[str, Any], key: str, kind: Callable[[Any], _T]) -> _T | None:
+    """Return a value the camera may leave out or give as null."""
+    return None if data.get(key) is None else kind(data[key])
+
+
+def _colour(text: str) -> tuple[int, int, int]:
+    """Return a colour the camera gave as six hex digits."""
+    if len(text) != 6:
+        raise ValueError(text)
+    value = int(text, 16)
+    return value >> 16 & COLOUR_MAX, value >> 8 & COLOUR_MAX, value & COLOUR_MAX
 
 
 def wpa2_key(ssid: str, password: str) -> str:
@@ -423,6 +491,16 @@ class CloudCamClient:
                     if data.get("motion_sensitivity") is None
                     else int(data["motion_sensitivity"])
                 ),
+                night=_optional(data, "night", bool),
+                light_level=_optional(data, "light_level", int),
+                flip=_optional(data, "flip", bool),
+                mirror=_optional(data, "mirror", bool),
+                bitrate=_optional(data, "bitrate", int),
+                key_frame_distance=_optional(data, "key_frame_distance", int),
+                frame_rate=_optional(data, "frame_rate", int),
+                privacy=_optional(data, "privacy", bool),
+                light=_optional(data, "light", bool),
+                light_colour=_optional(data, "light_colour", _colour),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(
@@ -476,6 +554,60 @@ class CloudCamClient:
     async def set_ir_level(self, level: int) -> None:
         """Set the infrared LEDs' level (0-100), used while it is held."""
         await self._put_text(PATH_IR_LEVEL, str(level))
+
+    async def set_flip(self, on: bool) -> None:
+        """Turn the picture upside down, or back."""
+        await self._put_text(PATH_FLIP, "on" if on else "off")
+
+    async def set_mirror(self, on: bool) -> None:
+        """Turn the picture left to right, or back."""
+        await self._put_text(PATH_MIRROR, "on" if on else "off")
+
+    async def set_bitrate(self, bitrate: int) -> None:
+        """Set the encoder's target in kbit/s."""
+        await self._put_text(PATH_BITRATE, str(bitrate))
+
+    async def set_key_frame_distance(self, frames: int) -> None:
+        """Set how many frames lie between two key frames."""
+        await self._put_text(PATH_KEY_FRAME_DISTANCE, str(frames))
+
+    async def set_frame_rate(self, frames: int) -> None:
+        """Set the encoder's frames a second."""
+        await self._put_text(PATH_FRAME_RATE, str(frames))
+
+    async def set_privacy(self, on: bool) -> None:
+        """Switch picture and microphone off, or on again."""
+        await self._put_text(PATH_PRIVACY, "on" if on else "off")
+
+    async def set_light(self, on: bool) -> None:
+        """Use the front light as a lamp, or stop."""
+        await self._put_text(PATH_LIGHT, "on" if on else "off")
+
+    async def set_light_colour(self, colour: tuple[int, int, int]) -> None:
+        """Set the lamp's colour (red, green, blue; the brightness is in the numbers)."""
+        await self._put_text(PATH_LIGHT_COLOUR, "{:02x}{:02x}{:02x}".format(*colour))
+
+    async def get_health(self) -> CloudCamHealth:
+        """Read how the camera itself is."""
+        data = await self._get_json(PATH_HEALTH)
+        try:
+            tmp_used = int(data["tmp_used"])
+            return CloudCamHealth(
+                uptime=int(data["uptime"]),
+                time=int(data["time"]),
+                clock_settable=bool(data.get("clock_settable")),
+                temperature=_optional(data, "temperature", float),
+                memory_free=int(data["memory_free"]),
+                tmp_used=tmp_used if tmp_used >= 0 else None,
+            )
+        except (KeyError, TypeError, ValueError) as err:
+            raise CloudCamResponseError(
+                f"Unexpected answer from {PATH_HEALTH}"
+            ) from err
+
+    async def set_time(self, seconds: int) -> None:
+        """Set the camera's clock (seconds since 1970)."""
+        await self._put_text(PATH_TIME, str(seconds))
 
     async def get_motion(self) -> CloudCamMotion:
         """Read whether something moves in the picture."""

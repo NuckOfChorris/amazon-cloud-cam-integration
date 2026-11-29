@@ -18,7 +18,7 @@ One device per camera, with these entities:
 
 | Entity | Type | What it does |
 | --- | --- | --- |
-| (the device name) | Camera | Live picture and sound, still pictures |
+| (the device name) | Camera | Live picture and sound, still pictures, talking through the camera (see below). Turning the camera off is the same as switching Privacy on |
 | Speaker | Media player | Plays media and text-to-speech through the camera's speaker |
 | Speaker volume | Number | 0 to 100 |
 | Microphone volume | Number | 0 to 12 |
@@ -31,14 +31,29 @@ One device per camera, with these entities:
 | Firmware | Update | The firmware the camera runs; installs an update file you have uploaded (see below) |
 | Motion | Binary sensor | On while something moves in the picture; the camera decides, and holds it for ten seconds after the last movement |
 | Motion sensitivity | Number | 0 to 100: 0 switches the detector off, 33 is low, 66 medium, 100 high |
+| Motion level | Sensor | How much moves, 0 to about 250, as the camera's detector measures it |
+| Privacy | Switch | On: no picture and no microphone (see below) |
+| Night vision active | Binary sensor | On while the picture is in night vision, whoever chose it |
+| Illuminance | Sensor | The camera's light sensor, in lux |
+| Front light | Light | The front light as a small lamp, in any colour and brightness |
+| Siren | Siren | A siren, an alarm or a chime from the camera's speaker |
+| Flip picture, Mirror picture | Switch | Upside down, left to right. Both together turn the picture half round, for a camera hung from a ceiling |
+| Bitrate | Number | The video's target in kbit/s, 200 to 8000 |
+| Frame rate | Number | Frames a second, 1 to 30 |
+| Key frame distance | Number | Frames between two key frames, 5 to 300 |
+| Temperature, Last restart | Sensor | Diagnostics: the camera's board temperature, and when it last started |
+| Signal strength, Wi-Fi network | Sensor | Diagnostics: the camera's Wi-Fi |
+| Free memory, RAM disk used | Sensor | Diagnostics, disabled until you enable them |
 
 Entity IDs follow the name you give the device.
 
 Entities appear only when the camera's firmware has them. By version of its
 control service: Stream in use, Status light and Identify from 2, Firmware
-from 3, the two infrared entities from 4, Motion and Motion sensitivity from
-6. With older firmware they are simply not created; after a firmware update
-the integration sets the camera up again and they appear.
+from 3, the two infrared entities from 4, the two Wi-Fi sensors from 5,
+Motion, Motion sensitivity and Motion level from 6, and everything from
+Privacy down in the table from 7. With older firmware they are simply not
+created; after a firmware update the integration sets the camera up again and
+they appear.
 
 ### The front light
 
@@ -51,6 +66,8 @@ the integration sets the camera up again and they appear.
 | Blue, flashing | Starting |
 | Blue and green, slow pulse | No login yet: waiting to be claimed |
 | White, flashing, while the button is held | Keep holding to ten seconds for a reset |
+| Steady red | Privacy: picture and microphone are off |
+| Any steady colour | The **Front light** entity is on. It takes the place of "stream in use"; faults, privacy and identify still show |
 
 "In use" means a client is connected to the stream. Home Assistant is such a
 client whenever the picture is open somewhere, and for a short while after it
@@ -89,7 +106,9 @@ discovery. The address and the login can also be changed by hand with
 **Reconfigure** on the integration entry. **Configure** opens a menu:
 
 - **Settings**: how often the camera's values are read (30 seconds unless
-  changed) and how often it is asked about motion (2 seconds).
+  changed), how often it is asked about motion (2 seconds), how long the
+  siren sounds when no duration is given (30 seconds), and whether Home
+  Assistant keeps the camera's clock right.
 - **Upload a firmware file**, **Add a Wi-Fi network**, **Remove a Wi-Fi
   network**: see the sections below. Each is offered only if the camera's
   firmware supports it.
@@ -108,6 +127,64 @@ the stream) the sensor shows *Unknown*.
 Motion is not object recognition: it cannot tell a person from a cat or a
 moving shadow. Use it as a trigger, or pair the camera with an NVR such as
 Frigate for person, pet or vehicle detection.
+
+## Privacy
+
+**Privacy** on (or the camera entity turned off) ends the camera's stream and
+keeps it ended: nothing on the camera reads the picture or the microphone,
+the stream's port is closed, and the front light is steady red. Motion, night
+vision and the light level show *Unknown* meanwhile. The speaker, the siren
+and all settings go on working. Switching it off brings the picture back in
+about ten seconds.
+
+The setting is stored on the camera, so it survives a restart of the camera
+and of Home Assistant. A firmware update is refused while it is on: the
+camera only keeps new firmware once it has seen it work, picture included.
+
+## Talking through the camera
+
+The camera's stream has a channel back to its speaker, and Home Assistant
+2026.11 can use it: switch on **Two-way audio** under **Settings > System >
+Labs**, open the camera's picture (the dialog, not just a card), and use
+**Start talking**.
+
+What it needs:
+
+- The picture must be playing over WebRTC, which Home Assistant's built-in
+  go2rtc provides. If it falls back to HLS, the button is disabled.
+- The browser only hands over the microphone on a secure connection. The
+  iPhone app (2026.10.3 or later) works over plain `http://` on your network;
+  the Android app and desktop browsers need Home Assistant opened over
+  `https://`.
+
+Sound in that direction is telephone quality (8 kHz), one talker at a time.
+For announcements, the **Speaker** and text-to-speech need none of this.
+
+## Siren
+
+The **Siren** entity plays one of three sounds through the camera's speaker:
+`siren` (a rising wail), `alarm` (two tones in turn) or `chime` (two notes,
+once). Home Assistant makes the sound and sends it; nothing is stored on the
+camera.
+
+```yaml
+action: siren.turn_on
+target:
+  entity_id: siren.front_door_siren
+data:
+  tone: alarm
+  duration: 20
+  volume_level: 0.8
+```
+
+Without `duration` the siren sounds for the time set in the options;
+`siren.turn_off` stops it. The longest sound is four minutes.
+
+## The camera's clock
+
+The camera has no clock that keeps time while it is off, and it asks nobody
+on the internet. Unless you switch it off in the options, Home Assistant sets
+the camera's clock whenever it is more than five seconds out.
 
 ## Firmware updates
 

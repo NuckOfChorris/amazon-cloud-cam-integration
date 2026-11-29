@@ -11,7 +11,7 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import API_WITH_STATUS_LIGHT
+from .const import API_WITH_PICTURE, API_WITH_STATUS_LIGHT
 from .coordinator import (
     CloudCamConfigEntry,
     CloudCamCoordinator,
@@ -33,6 +33,27 @@ async def async_setup_entry(
         async_add_entities([CloudCamStreamInUse(coordinator)])
     if coordinator.motion is not None:
         async_add_entities([CloudCamMotionSensor(coordinator, coordinator.motion)])
+    if coordinator.info.api >= API_WITH_PICTURE:
+        async_add_entities([CloudCamNight(coordinator)])
+
+
+class CloudCamNight(CloudCamEntity, BinarySensorEntity):
+    """On while the picture is in night vision (black and white, infrared).
+
+    What the camera is doing now, whether it chose so itself or was told to
+    by "Night vision". Unknown while there is no picture.
+    """
+
+    _attr_translation_key = "night"
+
+    def __init__(self, coordinator: CloudCamCoordinator) -> None:
+        """Set up the sensor."""
+        super().__init__(coordinator, "night")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return whether the camera says it is in night vision."""
+        return self.coordinator.data.night
 
 
 class CloudCamMotionSensor(CloudCamMotionEntity, BinarySensorEntity):

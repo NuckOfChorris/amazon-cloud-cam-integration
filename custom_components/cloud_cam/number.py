@@ -10,19 +10,25 @@ from homeassistant.components.number import (
     NumberEntityDescription,
     NumberMode,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfDataRate
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import (
+    BITRATE_MAX,
+    BITRATE_MIN,
+    FRAME_RATE_MAX,
+    FRAME_RATE_MIN,
     IR_LEVEL_MAX,
+    KEY_FRAME_DISTANCE_MAX,
+    KEY_FRAME_DISTANCE_MIN,
     MIC_VOLUME_MAX,
     MOTION_SENSITIVITY_MAX,
     SPEAKER_VOLUME_MAX,
     CloudCamClient,
     CloudCamStatus,
 )
-from .const import API_WITH_INFRARED, API_WITH_MOTION
+from .const import API_WITH_INFRARED, API_WITH_MOTION, API_WITH_PICTURE
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
 
@@ -89,6 +95,43 @@ NUMBERS: tuple[CloudCamNumberEntityDescription, ...] = (
         value_fn=lambda status: status.motion_sensitivity,
         set_fn=CloudCamClient.set_motion_sensitivity,
         min_api=API_WITH_MOTION,
+    ),
+    CloudCamNumberEntityDescription(
+        key="bitrate",
+        translation_key="bitrate",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.BOX,
+        native_min_value=BITRATE_MIN,
+        native_max_value=BITRATE_MAX,
+        native_step=VOLUME_STEP,
+        native_unit_of_measurement=UnitOfDataRate.KILOBITS_PER_SECOND,
+        value_fn=lambda status: status.bitrate,
+        set_fn=CloudCamClient.set_bitrate,
+        min_api=API_WITH_PICTURE,
+    ),
+    CloudCamNumberEntityDescription(
+        key="frame_rate",
+        translation_key="frame_rate",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.SLIDER,
+        native_min_value=FRAME_RATE_MIN,
+        native_max_value=FRAME_RATE_MAX,
+        native_step=VOLUME_STEP,
+        value_fn=lambda status: status.frame_rate,
+        set_fn=CloudCamClient.set_frame_rate,
+        min_api=API_WITH_PICTURE,
+    ),
+    CloudCamNumberEntityDescription(
+        key="key_frame_distance",
+        translation_key="key_frame_distance",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.BOX,
+        native_min_value=KEY_FRAME_DISTANCE_MIN,
+        native_max_value=KEY_FRAME_DISTANCE_MAX,
+        native_step=VOLUME_STEP,
+        value_fn=lambda status: status.key_frame_distance,
+        set_fn=CloudCamClient.set_key_frame_distance,
+        min_api=API_WITH_PICTURE,
     ),
 )
 

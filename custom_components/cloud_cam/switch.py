@@ -9,7 +9,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import API_WITH_INFRARED, API_WITH_STATUS_LIGHT
+from .const import API_WITH_INFRARED, API_WITH_PICTURE, API_WITH_STATUS_LIGHT
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
 
@@ -25,6 +25,90 @@ async def async_setup_entry(
         async_add_entities([CloudCamStatusLight(coordinator)])
     if coordinator.info.api >= API_WITH_INFRARED:
         async_add_entities([CloudCamInfraredFixed(coordinator)])
+    if coordinator.info.api >= API_WITH_PICTURE:
+        async_add_entities(
+            [
+                CloudCamPrivacy(coordinator),
+                CloudCamFlip(coordinator),
+                CloudCamMirror(coordinator),
+            ]
+        )
+
+
+class CloudCamPrivacy(CloudCamEntity, SwitchEntity):
+    """Picture and microphone switched off.
+
+    On: the camera ends its stream and starts no other, so nothing on it
+    reads the picture or the microphone; its front light is steady red. The
+    speaker and every setting go on working.
+    """
+
+    _attr_translation_key = "privacy"
+
+    def __init__(self, coordinator: CloudCamCoordinator) -> None:
+        """Set up the switch."""
+        super().__init__(coordinator, "privacy")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the camera's own setting."""
+        return self.coordinator.data.privacy
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Switch picture and microphone off."""
+        await self.coordinator.async_write(self.coordinator.client.set_privacy(True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Switch picture and microphone on again."""
+        await self.coordinator.async_write(self.coordinator.client.set_privacy(False))
+
+
+class CloudCamFlip(CloudCamEntity, SwitchEntity):
+    """The picture upside down. With "Mirror picture": turned half round, for a camera hung from a ceiling."""
+
+    _attr_translation_key = "flip"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: CloudCamCoordinator) -> None:
+        """Set up the switch."""
+        super().__init__(coordinator, "flip")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the camera's own setting."""
+        return self.coordinator.data.flip
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Turn the picture upside down."""
+        await self.coordinator.async_write(self.coordinator.client.set_flip(True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Turn the picture the right way up."""
+        await self.coordinator.async_write(self.coordinator.client.set_flip(False))
+
+
+class CloudCamMirror(CloudCamEntity, SwitchEntity):
+    """The picture left to right."""
+
+    _attr_translation_key = "mirror"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: CloudCamCoordinator) -> None:
+        """Set up the switch."""
+        super().__init__(coordinator, "mirror")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the camera's own setting."""
+        return self.coordinator.data.mirror
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Mirror the picture."""
+        await self.coordinator.async_write(self.coordinator.client.set_mirror(True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Show the picture as it is."""
+        await self.coordinator.async_write(self.coordinator.client.set_mirror(False))
 
 
 class CloudCamStatusLight(CloudCamEntity, SwitchEntity):

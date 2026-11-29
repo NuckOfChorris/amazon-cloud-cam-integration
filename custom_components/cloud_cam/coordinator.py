@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable
 from datetime import timedelta
+from time import time
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
@@ -22,14 +23,21 @@ from .api import (
     CloudCamAuthError,
     CloudCamClient,
     CloudCamError,
+    CloudCamHealth,
     CloudCamInfo,
     CloudCamMotion,
     CloudCamStatus,
+    CloudCamWifi,
 )
 from .const import (
+    API_WITH_PICTURE,
+    API_WITH_WIFI,
+    CLOCK_TOLERANCE,
     CONF_MOTION_INTERVAL,
+    CONF_SET_CLOCK,
     DEFAULT_MOTION_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_SET_CLOCK,
     DOMAIN,
     INFO_REFRESH_READS,
     LOGGER,
@@ -82,6 +90,10 @@ class CloudCamCoordinator(DataUpdateCoordinator[CloudCamStatus]):
     # Set by the firmware entity while it sees an update through: the camera
     # changing under us is then its business.
     installing: bool = False
+    # How the camera itself is, and its Wi-Fi: read with its values when its
+    # firmware reports them. None when it does not, or when that read failed.
+    health: CloudCamHealth | None = None
+    wifi: CloudCamWifi | None = None
     _reads_since_info: int = 0
 
     def __init__(self, hass: HomeAssistant, entry: CloudCamConfigEntry) -> None:
@@ -135,7 +147,40 @@ class CloudCamCoordinator(DataUpdateCoordinator[CloudCamStatus]):
             or self._reads_since_info >= INFO_REFRESH_READS
         ):
             await self._async_look_for_new_firmware()
-        return await self._async_read(self.client.get_status())
+        status = await self._async_read(self.client.get_status())
+        await self._async_read_health()
+        return status
+
+    async def _async_read_health(self) -> None:
+        """Read the camera's health and Wi-Fi; set its clock when it is out.
+
+        None of this may fail the read of the camera's values: a camera that
+        answers /status is there.
+        """
+        self.health = self.wifi = None
+        if self.info.api >= API_WITH_WIFI:
+            try:
+                self.wifi = await self.client.get_wifi()
+            except CloudCamError as err:
+                LOGGER.debug("The camera's Wi-Fi state could not be read: %s", err)
+        if self.info.api < API_WITH_PICTURE:
+            return
+        try:
+            self.health = await self.client.get_health()
+            now = int(time())
+            if (
+                self.config_entry.options.get(CONF_SET_CLOCK, DEFAULT_SET_CLOCK)
+                and self.health.clock_settable
+                and abs(self.health.time - now) > CLOCK_TOLERANCE
+            ):
+                await self.client.set_time(now)
+                LOGGER.debug(
+                    "%s: clock set (it was %d s out)",
+                    self.config_entry.title,
+                    self.health.time - now,
+                )
+        except CloudCamError as err:
+            LOGGER.debug("The camera's health could not be read: %s", err)
 
     async def _async_look_for_new_firmware(self) -> None:
         """Read what the camera is again; set the entry up afresh if it changed.
