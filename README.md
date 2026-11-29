@@ -305,6 +305,15 @@ sending it, and a few limits apply:
 - To play one sound at its own volume without changing the speaker volume, add
   `extra: {volume: 40}` (0 to 100) to the `media_player.play_media` action.
 
+## Tests
+
+`tests/` holds tests that need Home Assistant installed but no camera and no
+running instance: the client's reading of the camera's answers (new firmware
+and old), what it sends for a change, the built-in sounds, the update file's
+header. Run them with `python -m pytest`. The workflow in `.github/` runs
+them on every push, together with Home Assistant's own checks (hassfest) and
+the HACS check.
+
 ## Not affiliated with Amazon
 
 This project is not affiliated with, endorsed by or supported by Amazon.
