@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 import hashlib
 from http import HTTPStatus
@@ -20,6 +21,8 @@ CONNECT_TIMEOUT: Final = 5.0
 REQUEST_TIMEOUT: Final = 10.0
 PLAY_TIMEOUT: Final = 30.0
 UPLOAD_TIMEOUT: Final = 180.0
+# How often a read is asked when the camera closes the connection unanswered.
+REQUEST_ATTEMPTS: Final = 2
 
 SPEAKER_VOLUME_MAX: Final = 100
 MIC_VOLUME_MAX: Final = 12
@@ -40,6 +43,16 @@ ZONE_PARTS: Final = 4
 PER_CENT: Final = 100
 # Seconds the camera gets to hand over a still picture.
 SNAPSHOT_TIMEOUT: Final = 15.0
+# Megabytes of its storage that a camera's clips may take.
+RECORD_SPACE_MIN: Final = 20
+RECORD_SPACE_MAX: Final = 400
+# Seconds the camera gets to hand over a clip (tens of megabytes).
+CLIP_TIMEOUT: Final = 120.0
+# A clip's name: seconds since 1970 at its start, frames, milliseconds long.
+CLIP_NAME_RE: Final = re.compile(r"(\d{1,10})-(\d{1,10})-(\d{1,10})")
+# The frame rate taken for a clip whose name gives no length.
+CLIP_FRAME_RATE_DEFAULT: Final = 30.0
+MILLISECONDS: Final = 1000
 
 type Zone = tuple[int, int, int, int]
 
@@ -87,6 +100,9 @@ PATH_HEALTH: Final = "/health"
 PATH_TIME: Final = "/time"
 PATH_MOTION_ZONES: Final = "/motion-zones"
 PATH_SNAPSHOT: Final = "/snapshot"
+PATH_RECORD: Final = "/record"
+PATH_RECORD_SPACE: Final = "/record-space"
+PATH_CLIPS: Final = "/clips"
 
 # What the camera's updater says it is doing (GET /update, "state").
 UPDATE_STATE_IDLE: Final = "idle"
@@ -219,6 +235,41 @@ class CloudCamStatus:
     # The areas in which motion is ignored, and how many the camera takes.
     motion_zones: tuple[Zone, ...] | None = None
     motion_zones_max: int | None = None
+    # Not reported before api 9: None then.
+    # Whether motion is recorded on the camera, and the megabytes for it.
+    record: bool | None = None
+    record_space: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CloudCamClip:
+    """A clip of motion that the camera keeps."""
+
+    name: str
+    # Seconds since 1970 at its start, by the camera's clock.
+    start: int
+    frames: int
+    milliseconds: int
+    # Bytes on the camera.
+    size: int
+
+    @property
+    def frame_rate(self) -> float:
+        """Return the clip's frames a second: its data does not say."""
+        if not self.milliseconds or not self.frames:
+            return CLIP_FRAME_RATE_DEFAULT
+        return self.frames * MILLISECONDS / self.milliseconds
+
+
+def clip_from_name(name: str, size: int) -> CloudCamClip:
+    """Return what a clip's name says about it. Raises ValueError for another name."""
+    match = CLIP_NAME_RE.fullmatch(name)
+    if match is None:
+        raise ValueError(name)
+    start, frames, milliseconds = (int(part) for part in match.groups())
+    return CloudCamClip(
+        name=name, start=start, frames=frames, milliseconds=milliseconds, size=size
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -454,15 +505,26 @@ class CloudCamClient:
             headers["Content-Type"] = content_type
         try:
             async with self._lock:
-                response = await self._client.request(
-                    method,
-                    f"{self._base_url}{path}",
-                    content=content,
-                    params=params,
-                    headers=headers,
-                    auth=self._auth,
-                    timeout=httpx2.Timeout(timeout, connect=CONNECT_TIMEOUT),
-                )
+                for attempt in range(REQUEST_ATTEMPTS):
+                    try:
+                        response = await self._client.request(
+                            method,
+                            f"{self._base_url}{path}",
+                            content=content,
+                            params=params,
+                            headers=headers,
+                            auth=self._auth,
+                            timeout=httpx2.Timeout(timeout, connect=CONNECT_TIMEOUT),
+                        )
+                    except httpx2.RemoteProtocolError:
+                        # The camera closes a connection on which no request
+                        # has come for five seconds, which a Home Assistant
+                        # that is busy starting can take. A read is asked
+                        # again; a change is never sent twice.
+                        if method != "GET" or attempt + 1 == REQUEST_ATTEMPTS:
+                            raise
+                    else:
+                        break
         except (httpx2.HTTPError, httpx2.InvalidURL) as err:
             raise CloudCamConnectionError(str(err) or type(err).__name__) from err
         if response.status_code == HTTPStatus.UNAUTHORIZED:
@@ -541,6 +603,8 @@ class CloudCamClient:
                 light_colour=_optional(data, "light_colour", _colour),
                 motion_zones=_optional(data, "motion_zones", _zones),
                 motion_zones_max=_optional(data, "motion_zones_max", int),
+                record=_optional(data, "record", bool),
+                record_space=_optional(data, "record_space", int),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(
@@ -633,6 +697,37 @@ class CloudCamClient:
             PATH_MOTION_ZONES,
             ";".join(",".join(str(part) for part in zone) for zone in zones),
         )
+
+    async def set_record(self, on: bool) -> None:
+        """Record motion on the camera, or stop."""
+        await self._put_text(PATH_RECORD, "on" if on else "off")
+
+    async def set_record_space(self, megabytes: int) -> None:
+        """Set how many megabytes the camera's clips may take."""
+        await self._put_text(PATH_RECORD_SPACE, str(megabytes))
+
+    async def get_clips(self) -> list[CloudCamClip]:
+        """Return the clips the camera keeps, newest first."""
+        data = await self._get_json(PATH_CLIPS)
+        clips = []
+        try:
+            for item in data["clips"]:
+                with suppress(ValueError):
+                    clips.append(clip_from_name(str(item["name"]), int(item["bytes"])))
+        except (KeyError, TypeError, ValueError) as err:
+            raise CloudCamResponseError(
+                f"Unexpected answer from {PATH_CLIPS}"
+            ) from err
+        return sorted(clips, key=lambda clip: clip.start, reverse=True)
+
+    async def get_clip(self, name: str) -> bytes:
+        """Return a clip as the camera keeps it: H.264 with start codes."""
+        if not CLIP_NAME_RE.fullmatch(name):
+            raise CloudCamResponseError("Not a clip's name")
+        response = await self._request(
+            "GET", f"{PATH_CLIPS}/{name}", timeout=CLIP_TIMEOUT
+        )
+        return response.content
 
     async def get_snapshot(self) -> bytes:
         """Return the stream's latest key frame: a small H.264 file of one picture."""

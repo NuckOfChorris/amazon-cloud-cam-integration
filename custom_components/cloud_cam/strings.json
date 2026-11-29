@@ -208,6 +208,9 @@
       "key_frame_distance": {
         "name": "Key frame distance",
         "unit_of_measurement": "frames"
+      },
+      "record_space": {
+        "name": "Recording space"
       }
     },
     "select": {
@@ -257,6 +260,9 @@
       },
       "mirror": {
         "name": "Mirror picture"
+      },
+      "record": {
+        "name": "Record motion"
       }
     },
     "update": {

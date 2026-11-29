@@ -33,6 +33,8 @@ One device per camera, with these entities:
 | Motion sensitivity | Number | 0 to 100: 0 switches the detector off, 33 is low, 66 medium, 100 high |
 | Motion level | Sensor | How much moves, 0 to about 250, as the camera's detector measures it |
 | Privacy | Switch | On: no picture and no microphone (see below) |
+| Record motion | Switch | On: the camera keeps a clip of every movement on its own storage (see Recording below) |
+| Recording space | Number | Megabytes the camera's clips may take, 20 to 400; the oldest make room |
 | Night vision active | Binary sensor | On while the picture is in night vision, whoever chose it |
 | Illuminance | Sensor | The camera's light sensor, in lux |
 | Front light | Light | The front light as a small lamp, in any colour and brightness |
@@ -52,7 +54,7 @@ control service: Stream in use, Status light and Identify from 2, Firmware
 from 3, the two infrared entities from 4, the two Wi-Fi sensors from 5,
 Motion, Motion sensitivity and Motion level from 6, and everything from
 Privacy down in the table from 7; motion zones and stream-free still
-pictures need 8. With older firmware they are simply not created; after a firmware update the integration sets the camera up again and
+pictures need 8, recording 9. With older firmware they are simply not created; after a firmware update the integration sets the camera up again and
 they appear.
 
 ### The front light
@@ -136,6 +138,23 @@ a sensitivity.
 Motion is not object recognition: it cannot tell a person from a cat or a
 moving shadow. Use it as a trigger, or pair the camera with an NVR such as
 Frigate for person, pet or vehicle detection.
+
+## Recording
+
+With **Record motion** on, the camera itself keeps a clip of every movement:
+from the key frame just before the movement until ten seconds after it, two
+minutes a clip at most, in full resolution and without sound. The clips are
+on the camera's own storage, so they are made whether or not Home Assistant,
+the network or the Wi-Fi is there at that moment.
+
+They appear in Home Assistant's **Media** browser under **Cloud Cam**, one
+folder per camera, newest first. A clip is fetched from the camera and put
+into an MP4 file when you open it; nothing is encoded again.
+
+The clips take as much of the camera's storage as **Recording space** says
+(200 MB to begin with, which is roughly half an hour of busy daylight
+picture); when that is used up the oldest clips are deleted. Use **Motion
+zones** and **Motion sensitivity** to decide what counts as movement.
 
 ## Privacy
 

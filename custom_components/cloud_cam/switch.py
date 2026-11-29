@@ -9,7 +9,12 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import API_WITH_INFRARED, API_WITH_PICTURE, API_WITH_STATUS_LIGHT
+from .const import (
+    API_WITH_CLIPS,
+    API_WITH_INFRARED,
+    API_WITH_PICTURE,
+    API_WITH_STATUS_LIGHT,
+)
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
 
@@ -33,6 +38,36 @@ async def async_setup_entry(
                 CloudCamMirror(coordinator),
             ]
         )
+    if coordinator.info.api >= API_WITH_CLIPS:
+        async_add_entities([CloudCamRecord(coordinator)])
+
+
+class CloudCamRecord(CloudCamEntity, SwitchEntity):
+    """Whether the camera keeps clips of motion on its own storage.
+
+    On: while something moves, the picture is also written to a clip on the
+    camera, from just before the movement until ten seconds after it. The
+    clips are in the media browser; the oldest make room for the newest.
+    """
+
+    _attr_translation_key = "record"
+
+    def __init__(self, coordinator: CloudCamCoordinator) -> None:
+        """Set up the switch."""
+        super().__init__(coordinator, "record")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the camera's own setting."""
+        return self.coordinator.data.record
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Record motion."""
+        await self.coordinator.async_write(self.coordinator.client.set_record(True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Stop recording motion; the clips stay."""
+        await self.coordinator.async_write(self.coordinator.client.set_record(False))
 
 
 class CloudCamPrivacy(CloudCamEntity, SwitchEntity):

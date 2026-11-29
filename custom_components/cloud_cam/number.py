@@ -10,7 +10,12 @@ from homeassistant.components.number import (
     NumberEntityDescription,
     NumberMode,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfDataRate
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfDataRate,
+    UnitOfInformation,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -24,11 +29,18 @@ from .api import (
     KEY_FRAME_DISTANCE_MIN,
     MIC_VOLUME_MAX,
     MOTION_SENSITIVITY_MAX,
+    RECORD_SPACE_MAX,
+    RECORD_SPACE_MIN,
     SPEAKER_VOLUME_MAX,
     CloudCamClient,
     CloudCamStatus,
 )
-from .const import API_WITH_INFRARED, API_WITH_MOTION, API_WITH_PICTURE
+from .const import (
+    API_WITH_CLIPS,
+    API_WITH_INFRARED,
+    API_WITH_MOTION,
+    API_WITH_PICTURE,
+)
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
 
@@ -132,6 +144,19 @@ NUMBERS: tuple[CloudCamNumberEntityDescription, ...] = (
         value_fn=lambda status: status.key_frame_distance,
         set_fn=CloudCamClient.set_key_frame_distance,
         min_api=API_WITH_PICTURE,
+    ),
+    CloudCamNumberEntityDescription(
+        key="record_space",
+        translation_key="record_space",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.BOX,
+        native_min_value=RECORD_SPACE_MIN,
+        native_max_value=RECORD_SPACE_MAX,
+        native_step=VOLUME_STEP,
+        native_unit_of_measurement=UnitOfInformation.MEGABYTES,
+        value_fn=lambda status: status.record_space,
+        set_fn=CloudCamClient.set_record_space,
+        min_api=API_WITH_CLIPS,
     ),
 )
 
