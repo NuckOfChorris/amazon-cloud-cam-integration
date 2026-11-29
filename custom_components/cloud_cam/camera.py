@@ -2,23 +2,86 @@
 
 from __future__ import annotations
 
+import asyncio
+from asyncio.subprocess import DEVNULL, PIPE
+from contextlib import suppress
+from typing import Final
+
 from homeassistant.components.camera import (
     Camera,
     CameraEntityCapabilities,
     CameraEntityFeature,
 )
+from homeassistant.components.ffmpeg import get_ffmpeg_manager
 from homeassistant.components.stream import CONF_RTSP_TRANSPORT
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .api import rtsp_url
-from .const import API_WITH_PICTURE, CONF_RTSP_PORT
+from .api import CloudCamError, rtsp_url
+from .const import API_WITH_PICTURE, API_WITH_ZONES, CONF_RTSP_PORT, LOGGER
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
 
 # The camera serves RTSP over TCP only.
 RTSP_TRANSPORT = "tcp"
+# Seconds ffmpeg gets to turn the camera's key frame into a JPEG picture.
+STILL_TIMEOUT: Final = 15.0
+# ffmpeg's JPEG quality, 2 (best) to 31.
+STILL_QUALITY: Final = 3
+
+
+async def _async_jpeg(
+    hass: HomeAssistant, frame: bytes, width: int | None, height: int | None
+) -> bytes | None:
+    """Turn one H.264 key frame into a JPEG picture with ffmpeg; None if that fails."""
+    size = []
+    if width or height:
+        # Fit inside what was asked for, keep the shape, even numbers.
+        size = [
+            "-vf",
+            f"scale={width or -2}:{height or -2}:force_original_aspect_ratio=decrease"
+            ":force_divisible_by=2",
+        ]
+    try:
+        process = await asyncio.create_subprocess_exec(
+            get_ffmpeg_manager(hass).binary,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "h264",
+            "-i",
+            "pipe:0",
+            "-frames:v",
+            "1",
+            *size,
+            "-q:v",
+            str(STILL_QUALITY),
+            "-f",
+            "image2pipe",
+            "-c:v",
+            "mjpeg",
+            "pipe:1",
+            stdin=PIPE,
+            stdout=PIPE,
+            stderr=DEVNULL,
+        )
+    except OSError as err:
+        LOGGER.debug("ffmpeg could not be started for a still picture: %s", err)
+        return None
+    try:
+        async with asyncio.timeout(STILL_TIMEOUT):
+            jpeg, _ = await process.communicate(frame)
+    except TimeoutError:
+        return None
+    finally:
+        # Still running here means a timeout or a cancelled request.
+        if process.returncode is None:
+            with suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
+    return jpeg if process.returncode == 0 and jpeg else None
 
 
 async def async_setup_entry(
@@ -48,6 +111,11 @@ class CloudCamCamera(CloudCamEntity, Camera):
         if coordinator.info.api >= API_WITH_PICTURE:
             # "Off" is the camera's privacy setting.
             self._attr_supported_features |= CameraEntityFeature.ON_OFF
+        # The last key frame that was fetched and the pictures made of it, so
+        # that several cards asking at once cost one conversion.
+        self._still_lock = asyncio.Lock()
+        self._still_frame: bytes | None = None
+        self._stills: dict[tuple[int | None, int | None], bytes] = {}
 
     @property
     def is_on(self) -> bool:
@@ -64,8 +132,35 @@ class CloudCamCamera(CloudCamEntity, Camera):
 
     @property
     def use_stream_for_stills(self) -> bool:
-        """Take still pictures from the stream."""
-        return True
+        """Take still pictures from the stream, unless the camera hands them out.
+
+        Newer firmware keeps its latest key frame for the asking, so a still
+        picture no longer needs Home Assistant to hold the stream open.
+        """
+        return self.coordinator.info.api < API_WITH_ZONES
+
+    async def async_camera_image(
+        self, width: int | None = None, height: int | None = None
+    ) -> bytes | None:
+        """Return a still picture: the camera's latest key frame as a JPEG."""
+        if self.coordinator.data.privacy:
+            return None
+        try:
+            frame = await self.coordinator.client.get_snapshot()
+        except CloudCamError as err:
+            LOGGER.debug("No still picture from the camera: %s", err)
+            return None
+        async with self._still_lock:
+            if frame != self._still_frame:
+                self._still_frame = frame
+                self._stills = {}
+            key = (width, height)
+            if key not in self._stills:
+                jpeg = await _async_jpeg(self.hass, frame, width, height)
+                if jpeg is None:
+                    return None
+                self._stills[key] = jpeg
+            return self._stills[key]
 
     async def stream_source(self) -> str:
         """Return the stream's URL, login included."""

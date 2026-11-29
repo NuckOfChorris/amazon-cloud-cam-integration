@@ -33,6 +33,9 @@ API_WITH_MOTION: Final = 6
 # distance, frame rate), privacy, the front light as a lamp, /health, /time,
 # and night, light_level in /status.
 API_WITH_PICTURE: Final = 7
+# From this version on: areas of the picture in which motion is ignored
+# (/motion-zones), and a still picture without the stream (/snapshot).
+API_WITH_ZONES: Final = 8
 
 # Claiming: Home Assistant gives an unclaimed camera a login of its own making.
 CLAIM_USERNAME: Final = "hass"

@@ -41,6 +41,8 @@ from homeassistant.helpers.selector import (
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .api import (
+    format_zone,
+    parse_zone,
     WIFI_PASSWORD_MAX,
     CloudCamResponseError,
     CloudCamWifi,
@@ -70,6 +72,7 @@ from .firmware import (
 from .const import (
     API_WITH_UPDATE,
     API_WITH_WIFI,
+    API_WITH_ZONES,
     CONF_MOTION_INTERVAL,
     CONF_SET_CLOCK,
     CONF_SIREN_DURATION,
@@ -123,10 +126,14 @@ CONNECTION_SCHEMA = probatio.Schema(
 # version of the camera's control service it needs.
 OPTIONS_MENU = {
     "settings": 0,
+    "motion_zones": API_WITH_ZONES,
     "firmware": API_WITH_UPDATE,
     "wifi": API_WITH_WIFI,
     "wifi_remove": API_WITH_WIFI,
 }
+# The fields of the zones dialog: one zone each, as many as there are texts
+# for (the camera says how many it takes; it is not offered more).
+ZONE_FIELDS = ("zone_1", "zone_2", "zone_3", "zone_4")
 CONF_WIFI_SSID = "wifi_ssid"
 CONF_WIFI_PASSWORD = "wifi_password"
 WIFI_SCHEMA = probatio.Schema(
@@ -583,6 +590,56 @@ class CloudCamOptionsFlow(OptionsFlowWithReload):
                 ),
                 "detail": detail,
             },
+        )
+
+    async def async_step_motion_zones(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Set the areas of the picture in which the camera ignores motion."""
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        if coordinator is None:
+            return self.async_abort(reason="not_loaded")
+        errors: dict[str, str] = {}
+        try:
+            status = await coordinator.client.get_status()
+        except CloudCamError:
+            return self.async_abort(reason="cannot_connect")
+        fields = ZONE_FIELDS[: status.motion_zones_max or 0]
+        if user_input is not None:
+            zones = []
+            for field in fields:
+                text = (user_input.get(field) or "").strip()
+                if not text:
+                    continue
+                try:
+                    zones.append(parse_zone(text))
+                except ValueError:
+                    errors[field] = "zone_invalid"
+            if not errors:
+                try:
+                    await coordinator.client.set_motion_zones(tuple(zones))
+                except CloudCamError:
+                    return self.async_abort(reason="cannot_connect")
+                await coordinator.async_request_refresh()
+                return self.async_abort(
+                    reason="zones_stored",
+                    description_placeholders={"count": str(len(zones))},
+                )
+            suggested = user_input
+        else:
+            suggested = {
+                field: format_zone(zone)
+                for field, zone in zip(fields, status.motion_zones or (), strict=False)
+            }
+        return self.async_show_form(
+            step_id="motion_zones",
+            data_schema=self.add_suggested_values_to_schema(
+                probatio.Schema(
+                    {probatio.Optional(field): TextSelector() for field in fields}
+                ),
+                suggested,
+            ),
+            errors=errors,
         )
 
     async def async_step_wifi_remove(

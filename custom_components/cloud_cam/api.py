@@ -35,6 +35,13 @@ FRAME_RATE_MIN: Final = 1
 FRAME_RATE_MAX: Final = 30
 # One of the three parts of a colour.
 COLOUR_MAX: Final = 255
+# A motion zone is left, top, width and height in per cent of the picture.
+ZONE_PARTS: Final = 4
+PER_CENT: Final = 100
+# Seconds the camera gets to hand over a still picture.
+SNAPSHOT_TIMEOUT: Final = 15.0
+
+type Zone = tuple[int, int, int, int]
 
 # A Wi-Fi network's name is 1 to 32 bytes; a WPA2 password 8 to 63 characters.
 WIFI_SSID_MAX_BYTES: Final = 32
@@ -78,6 +85,8 @@ PATH_LIGHT: Final = "/light"
 PATH_LIGHT_COLOUR: Final = "/light-colour"
 PATH_HEALTH: Final = "/health"
 PATH_TIME: Final = "/time"
+PATH_MOTION_ZONES: Final = "/motion-zones"
+PATH_SNAPSHOT: Final = "/snapshot"
 
 # What the camera's updater says it is doing (GET /update, "state").
 UPDATE_STATE_IDLE: Final = "idle"
@@ -206,6 +215,10 @@ class CloudCamStatus:
     # brightness is in the numbers).
     light: bool | None = None
     light_colour: tuple[int, int, int] | None = None
+    # Not reported before api 8: None then.
+    # The areas in which motion is ignored, and how many the camera takes.
+    motion_zones: tuple[Zone, ...] | None = None
+    motion_zones_max: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +287,31 @@ def _colour(text: str) -> tuple[int, int, int]:
         raise ValueError(text)
     value = int(text, 16)
     return value >> 16 & COLOUR_MAX, value >> 8 & COLOUR_MAX, value & COLOUR_MAX
+
+
+def parse_zone(text: str) -> Zone:
+    """Return one zone from "left, top, width, height" in per cent.
+
+    Raises ValueError when it is not four whole numbers that describe a
+    rectangle inside the picture.
+    """
+    parts = [part.strip() for part in text.split(",")]
+    if len(parts) != ZONE_PARTS or not all(part.isdecimal() for part in parts):
+        raise ValueError(text)
+    left, top, width, height = (int(part) for part in parts)
+    if width < 1 or height < 1 or left + width > PER_CENT or top + height > PER_CENT:
+        raise ValueError(text)
+    return left, top, width, height
+
+
+def format_zone(zone: Zone) -> str:
+    """Return a zone as it is typed: "left, top, width, height"."""
+    return ", ".join(str(part) for part in zone)
+
+
+def _zones(text: str) -> tuple[Zone, ...]:
+    """Return the zones the camera gave as "l,t,w,h;l,t,w,h"."""
+    return tuple(parse_zone(zone) for zone in text.split(";") if zone)
 
 
 def wpa2_key(ssid: str, password: str) -> str:
@@ -501,6 +539,8 @@ class CloudCamClient:
                 privacy=_optional(data, "privacy", bool),
                 light=_optional(data, "light", bool),
                 light_colour=_optional(data, "light_colour", _colour),
+                motion_zones=_optional(data, "motion_zones", _zones),
+                motion_zones_max=_optional(data, "motion_zones_max", int),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(
@@ -586,6 +626,18 @@ class CloudCamClient:
     async def set_light_colour(self, colour: tuple[int, int, int]) -> None:
         """Set the lamp's colour (red, green, blue; the brightness is in the numbers)."""
         await self._put_text(PATH_LIGHT_COLOUR, "{:02x}{:02x}{:02x}".format(*colour))
+
+    async def set_motion_zones(self, zones: tuple[Zone, ...]) -> None:
+        """Set the areas in which motion is ignored; none takes them all away."""
+        await self._put_text(
+            PATH_MOTION_ZONES,
+            ";".join(",".join(str(part) for part in zone) for zone in zones),
+        )
+
+    async def get_snapshot(self) -> bytes:
+        """Return the stream's latest key frame: a small H.264 file of one picture."""
+        response = await self._request("GET", PATH_SNAPSHOT, timeout=SNAPSHOT_TIMEOUT)
+        return response.content
 
     async def get_health(self) -> CloudCamHealth:
         """Read how the camera itself is."""

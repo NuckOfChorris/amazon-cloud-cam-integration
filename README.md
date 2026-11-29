@@ -18,7 +18,7 @@ One device per camera, with these entities:
 
 | Entity | Type | What it does |
 | --- | --- | --- |
-| (the device name) | Camera | Live picture and sound, still pictures, talking through the camera (see below). Turning the camera off is the same as switching Privacy on |
+| (the device name) | Camera | Live picture and sound, still pictures, talking through the camera (see below). Turning the camera off is the same as switching Privacy on. With firmware at version 8, still pictures come from the camera's latest key frame and no longer keep the stream open |
 | Speaker | Media player | Plays media and text-to-speech through the camera's speaker |
 | Speaker volume | Number | 0 to 100 |
 | Microphone volume | Number | 0 to 12 |
@@ -51,8 +51,8 @@ Entities appear only when the camera's firmware has them. By version of its
 control service: Stream in use, Status light and Identify from 2, Firmware
 from 3, the two infrared entities from 4, the two Wi-Fi sensors from 5,
 Motion, Motion sensitivity and Motion level from 6, and everything from
-Privacy down in the table from 7. With older firmware they are simply not
-created; after a firmware update the integration sets the camera up again and
+Privacy down in the table from 7; motion zones and stream-free still
+pictures need 8. With older firmware they are simply not created; after a firmware update the integration sets the camera up again and
 they appear.
 
 ### The front light
@@ -109,6 +109,8 @@ discovery. The address and the login can also be changed by hand with
   changed), how often it is asked about motion (2 seconds), how long the
   siren sounds when no duration is given (30 seconds), and whether Home
   Assistant keeps the camera's clock right.
+- **Motion zones**: areas of the picture in which the camera ignores motion
+  (see Motion below).
 - **Upload a firmware file**, **Add a Wi-Fi network**, **Remove a Wi-Fi
   network**: see the sections below. Each is offered only if the camera's
   firmware supports it.
@@ -123,6 +125,13 @@ off ten seconds after the last movement. Tune it with **Motion sensitivity**.
 The detector ignores the moment the camera switches between day and night
 vision. While the detector is not running (for example during a restart of
 the stream) the sensor shows *Unknown*.
+
+To keep a road, a tree in the wind or a television from setting it off,
+give the camera up to four **motion zones** to ignore (**Configure > Motion
+zones**). Each is a rectangle in per cent of the picture, written as `left,
+top, width, height`: `0, 0, 100, 25` is the top quarter. The **Motion level**
+sensor shows how much the detector sees, which helps when choosing zones and
+a sensitivity.
 
 Motion is not object recognition: it cannot tell a person from a cat or a
 moving shadow. Use it as a trigger, or pair the camera with an NVR such as

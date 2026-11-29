@@ -89,6 +89,7 @@
         "title": "Cloud Cam options",
         "menu_options": {
           "settings": "Settings",
+          "motion_zones": "Motion zones",
           "firmware": "Upload a firmware file",
           "wifi": "Add a Wi-Fi network",
           "wifi_remove": "Remove a Wi-Fi network"
@@ -130,6 +131,16 @@
         "data": {
           "wifi_ssid": "Network"
         }
+      },
+      "motion_zones": {
+        "title": "Motion zones",
+        "description": "Areas of the picture in which the camera ignores motion: a road, a tree in the wind, a television. Each zone is a rectangle, written as four whole numbers in per cent of the picture: left, top, width, height. For example `0, 0, 100, 25` is the top quarter and `60, 50, 40, 50` the bottom right corner. Leave a field empty for no zone there.",
+        "data": {
+          "zone_1": "Zone 1",
+          "zone_2": "Zone 2",
+          "zone_3": "Zone 3",
+          "zone_4": "Zone 4"
+        }
       }
     },
     "error": {
@@ -138,7 +149,8 @@
       "wifi_password_length": "A WPA2 password has 8 to 63 characters.",
       "wifi_refused": "The camera did not do it: {detail}",
       "wifi_busy": "The camera's list of networks changed just now, or it is still working on a request. Try again.",
-      "upload_failed": "The file could not be stored in Home Assistant's configuration folder."
+      "upload_failed": "The file could not be stored in Home Assistant's configuration folder.",
+      "zone_invalid": "Four whole numbers in per cent, separated by commas: left, top, width, height. The rectangle must lie inside the picture and be at least 1 wide and 1 high."
     },
     "abort": {
       "firmware_stored": "The update file {name} is stored. Open a camera's Firmware entity to install it.",
@@ -147,7 +159,8 @@
       "wifi_none": "The camera has no Wi-Fi network stored.",
       "not_loaded": "The camera is not set up at the moment. Try again when it is reachable.",
       "cannot_connect": "The camera did not answer.",
-      "wifi_no_answer": "The camera took the request and has not answered since. If it is reached over Wi-Fi it may be changing networks: look at this dialog again in a minute."
+      "wifi_no_answer": "The camera took the request and has not answered since. If it is reached over Wi-Fi it may be changing networks: look at this dialog again in a minute.",
+      "zones_stored": "The camera now ignores motion in {count} zone(s)."
     }
   },
   "entity": {
