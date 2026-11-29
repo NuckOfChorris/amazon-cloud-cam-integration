@@ -57,13 +57,24 @@
           "username": "The user name set in the camera's firmware.",
           "password": "The password set in the camera's firmware."
         }
+      },
+      "claim": {
+        "title": "Claim this Cloud Cam",
+        "description": "{name} has no login yet. Press the button on the camera briefly (its light is pulsing), then press Submit within five minutes. Home Assistant gives the camera a login of its own; there is no password to type or to remember."
+      },
+      "reauth_claim": {
+        "title": "Claim this Cloud Cam again",
+        "description": "{name} was reset with its button and has no login. Press the button on the camera briefly, then press Submit within five minutes. Home Assistant gives it a new login."
       }
     },
     "error": {
       "cannot_connect": "The camera could not be reached.",
       "invalid_auth": "The camera did not accept the user name or password.",
       "wrong_device": "A different camera answered at this address.",
-      "unknown": "Something unexpected went wrong. The log has the details."
+      "unknown": "Something unexpected went wrong. The log has the details.",
+      "press_button": "The camera is not open to a claim. Press its button briefly, then try again within five minutes.",
+      "claim_failed": "The camera took the login but did not come back with it. Wait a minute and try again; if it now asks for a login, press its button for ten seconds to reset it.",
+      "already_claimed": "The camera has been given a login in the meantime."
     },
     "abort": {
       "already_configured": "This camera is already set up.",

@@ -41,6 +41,8 @@ version 2); with older firmware they are simply not created.
 | Red and green, flashing | A fault: no picture from the camera's video chip, or no network address |
 | White, flashing | Identify |
 | Blue, flashing | Starting |
+| Blue and green, slow pulse | No login yet: waiting to be claimed |
+| White, flashing, while the button is held | Keep holding to ten seconds for a reset |
 
 "In use" means a client is connected to the stream. Home Assistant is such a
 client whenever the picture is open somewhere, and for a short while after it
@@ -78,6 +80,27 @@ If the camera's address changes later, the integration follows it through
 discovery. The address and the login can also be changed by hand with
 **Reconfigure** on the integration entry. **Configure** sets how often the
 camera's values are read (30 seconds unless changed).
+
+## A camera without a login: claiming
+
+A camera that has no login yet (new, or reset) pulses its light blue and green
+and is discovered with a **Claim** step in place of the login boxes:
+
+1. Press the button on the camera briefly. It now accepts a claim for five
+   minutes.
+2. Press **Submit** in Home Assistant.
+
+Home Assistant makes up a long random login, hands it to the camera and keeps
+it; there is no password to type. The login is encrypted on its way (NaCl
+`crypto_box`), so somebody merely listening on your network cannot read it.
+It is not protected against somebody who can alter traffic on your network
+during those five minutes, and the camera's stream and control service
+themselves are plain, unencrypted traffic on your network.
+
+**Reset:** hold the camera's button for ten seconds (the light flashes white
+from two seconds on). The camera forgets its login and its settings and is
+unclaimed again; Home Assistant then asks to claim it again. Its firmware and
+its stored Wi-Fi network are not touched.
 
 ## Text-to-speech
 

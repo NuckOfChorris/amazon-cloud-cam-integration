@@ -10,6 +10,8 @@ from typing import Any, Final
 from urllib.parse import quote
 
 import httpx2
+from nacl.public import Box, PrivateKey, PublicKey
+from nacl.utils import random as random_bytes
 
 # Seconds.
 CONNECT_TIMEOUT: Final = 5.0
@@ -32,6 +34,7 @@ PATH_PLAY: Final = "/play"
 PATH_STOP: Final = "/stop"
 PATH_STATUS_LIGHT: Final = "/status-light"
 PATH_IDENTIFY: Final = "/identify"
+PATH_CLAIM: Final = "/claim"
 
 CONTENT_TYPE_TEXT: Final = "text/plain"
 CONTENT_TYPE_WAV: Final = "audio/wav"
@@ -47,6 +50,14 @@ class CloudCamAuthError(CloudCamError):
 
 class CloudCamConnectionError(CloudCamError):
     """The camera could not be reached."""
+
+
+class CloudCamClaimWindowClosed(CloudCamError):
+    """The camera takes a claim only for a few minutes after its button is pressed."""
+
+
+class CloudCamAlreadyClaimed(CloudCamError):
+    """The camera already has a login."""
 
 
 class CloudCamResponseError(CloudCamError):
@@ -71,6 +82,18 @@ class CloudCamInfo:
 
 
 @dataclass(frozen=True, slots=True)
+class CloudCamClaimState:
+    """The answer of GET /claim."""
+
+    # The camera has no login and waits to be given one.
+    unclaimed: bool
+    # Its button was pressed recently: a claim is accepted now.
+    window: bool
+    # Its public key for the claim (64 hex digits), empty when claimed.
+    key: str
+
+
+@dataclass(frozen=True, slots=True)
 class CloudCamStatus:
     """The answer of /status."""
 
@@ -92,6 +115,78 @@ def rtsp_url(host: str, port: int, username: str, password: str) -> str:
     """Return the URL of the camera's stream, login included."""
     login = f"{quote(username, safe='')}:{quote(password, safe='')}"
     return f"rtsp://{login}@{_url_host(host)}:{port}/"
+
+
+async def _claim_request(
+    client: httpx2.AsyncClient,
+    host: str,
+    port: int,
+    method: str,
+    content: bytes | None = None,
+) -> httpx2.Response:
+    """Send a request to /claim, the one path that takes no login."""
+    try:
+        return await client.request(
+            method,
+            f"http://{_url_host(host)}:{port}{PATH_CLAIM}",
+            content=content,
+            headers={"Connection": "close"},
+            timeout=httpx2.Timeout(REQUEST_TIMEOUT, connect=CONNECT_TIMEOUT),
+        )
+    except (httpx2.HTTPError, httpx2.InvalidURL) as err:
+        raise CloudCamConnectionError(str(err) or type(err).__name__) from err
+
+
+async def async_get_claim_state(
+    client: httpx2.AsyncClient, host: str, port: int
+) -> CloudCamClaimState:
+    """Ask a camera whether it has a login, without having one."""
+    response = await _claim_request(client, host, port, "GET")
+    if response.status_code != HTTPStatus.OK:
+        # Firmware from before claiming existed answers 401 here.
+        return CloudCamClaimState(unclaimed=False, window=False, key="")
+    try:
+        data = response.json()
+        return CloudCamClaimState(
+            unclaimed=bool(data["unclaimed"]),
+            window=bool(data["window"]),
+            key=str(data["key"]),
+        )
+    except (KeyError, TypeError, ValueError) as err:
+        raise CloudCamResponseError(f"Unexpected answer from {PATH_CLAIM}") from err
+
+
+async def async_claim(
+    client: httpx2.AsyncClient, host: str, port: int, username: str, password: str
+) -> None:
+    """Give an unclaimed camera its login.
+
+    The login is encrypted to the key the camera hands out (NaCl box), so it
+    is not readable on the network. The camera accepts it only for a few
+    minutes after its button was pressed.
+    """
+    state = await async_get_claim_state(client, host, port)
+    if not state.unclaimed:
+        raise CloudCamAlreadyClaimed("The camera already has a login")
+    if not state.window:
+        raise CloudCamClaimWindowClosed("Press the button on the camera first")
+    try:
+        camera_key = PublicKey(bytes.fromhex(state.key))
+    except (ValueError, TypeError) as err:
+        raise CloudCamResponseError("The camera gave no usable key") from err
+    ours = PrivateKey.generate()
+    nonce = random_bytes(Box.NONCE_SIZE)
+    sealed = Box(ours, camera_key).encrypt(f"{username}\n{password}".encode(), nonce)
+    body = f"{bytes(ours.public_key).hex()}\n{nonce.hex()}\n{sealed.ciphertext.hex()}\n"
+    response = await _claim_request(client, host, port, "POST", body.encode())
+    if response.status_code == HTTPStatus.FORBIDDEN:
+        raise CloudCamClaimWindowClosed("Press the button on the camera first")
+    if response.status_code == HTTPStatus.CONFLICT:
+        raise CloudCamAlreadyClaimed("The camera already has a login")
+    if response.status_code != HTTPStatus.OK:
+        raise CloudCamResponseError(
+            f"POST {PATH_CLAIM} answered {response.status_code}", response.status_code
+        )
 
 
 class CloudCamClient:

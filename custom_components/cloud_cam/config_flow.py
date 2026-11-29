@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from ipaddress import IPv4Address
+import secrets
 from typing import Any
 
 import probatio
@@ -32,12 +34,20 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .api import (
     CAMERA_ID_RE,
+    CloudCamAlreadyClaimed,
     CloudCamAuthError,
+    CloudCamClaimWindowClosed,
     CloudCamClient,
     CloudCamError,
     CloudCamInfo,
+    async_claim,
+    async_get_claim_state,
 )
 from .const import (
+    CLAIM_PASSWORD_BYTES,
+    CLAIM_SETTLE_INTERVAL,
+    CLAIM_SETTLE_TIMEOUT,
+    CLAIM_USERNAME,
     CONF_RTSP_PORT,
     DEFAULT_PORT,
     DEFAULT_SCAN_INTERVAL,
@@ -49,6 +59,9 @@ from .const import (
 
 # TXT key of the discovery announcement that holds the camera's id.
 ZEROCONF_ID = "id"
+# TXT key that is "0" while the camera has no login and waits to be claimed.
+ZEROCONF_CLAIMED = "claimed"
+ZEROCONF_UNCLAIMED_VALUE = "0"
 
 LOGIN_FIELDS = {
     probatio.Required(CONF_USERNAME): TextSelector(
@@ -118,6 +131,50 @@ class CloudCamConfigFlow(ConfigFlow, domain=DOMAIN):
             return None, {"base": "wrong_device"}
         return info, {}
 
+    async def _async_is_unclaimed(self, host: str, port: int) -> bool:
+        """Ask the camera whether it is waiting to be given a login."""
+        try:
+            state = await async_get_claim_state(get_async_client(self.hass), host, port)
+        except CloudCamError:
+            return False
+        return state.unclaimed
+
+    async def _async_claim(
+        self, host: str, port: int, expected_id: str | None
+    ) -> tuple[CloudCamInfo | None, dict[str, Any], dict[str, str]]:
+        """Give the camera a login made here; return what it is and the login."""
+        login = {
+            CONF_USERNAME: CLAIM_USERNAME,
+            CONF_PASSWORD: secrets.token_urlsafe(CLAIM_PASSWORD_BYTES),
+        }
+        data = {CONF_HOST: host, CONF_PORT: port, **login}
+        try:
+            await async_claim(
+                get_async_client(self.hass),
+                host,
+                port,
+                login[CONF_USERNAME],
+                login[CONF_PASSWORD],
+            )
+        except CloudCamClaimWindowClosed:
+            return None, data, {"base": "press_button"}
+        except CloudCamAlreadyClaimed:
+            return None, data, {"base": "already_claimed"}
+        except CloudCamError:
+            return None, data, {"base": "cannot_connect"}
+        # The camera starts its services again with the new login; wait for that.
+        errors: dict[str, str] = {"base": "claim_failed"}
+        info: CloudCamInfo | None = None
+        async with asyncio.timeout(CLAIM_SETTLE_TIMEOUT + CLAIM_SETTLE_INTERVAL):
+            for _ in range(int(CLAIM_SETTLE_TIMEOUT / CLAIM_SETTLE_INTERVAL)):
+                await asyncio.sleep(CLAIM_SETTLE_INTERVAL)
+                info, errors = await self._async_probe(data, expected_id)
+                if info is not None or errors.get("base") == "wrong_device":
+                    break
+        if info is None and errors.get("base") != "wrong_device":
+            errors = {"base": "claim_failed"}
+        return info, data, errors
+
     @callback
     def _async_create(
         self, info: CloudCamInfo, data: Mapping[str, Any]
@@ -145,6 +202,16 @@ class CloudCamConfigFlow(ConfigFlow, domain=DOMAIN):
                 await self.async_set_unique_id(info.id, raise_on_progress=False)
                 self._abort_if_unique_id_configured()
                 return self._async_create(info, user_input)
+            if errors.get("base") == "invalid_auth" and await self._async_is_unclaimed(
+                user_input[CONF_HOST], user_input[CONF_PORT]
+            ):
+                # No login can be right: the camera has none. Offer to claim it.
+                self._discovered = {
+                    CONF_HOST: user_input[CONF_HOST],
+                    CONF_PORT: user_input[CONF_PORT],
+                }
+                self._discovered_name = user_input[CONF_HOST]
+                return await self.async_step_claim()
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
@@ -186,18 +253,52 @@ class CloudCamConfigFlow(ConfigFlow, domain=DOMAIN):
             f".{discovery_info.type}"
         )
         self.context["title_placeholders"] = {"name": self._discovered_name}
+        if discovery_info.properties.get(ZEROCONF_CLAIMED) == ZEROCONF_UNCLAIMED_VALUE:
+            return await self.async_step_claim()
         return await self.async_step_zeroconf_confirm()
+
+    async def async_step_claim(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Give a camera that has no login one made by Home Assistant."""
+        errors: dict[str, str] = {}
+        host, port = self._discovered[CONF_HOST], self._discovered[CONF_PORT]
+        if user_input is not None:
+            info, data, errors = await self._async_claim(host, port, self.unique_id)
+            if info is not None:
+                if self.unique_id is None:
+                    await self.async_set_unique_id(info.id, raise_on_progress=False)
+                    self._abort_if_unique_id_configured()
+                return self._async_create(info, data)
+            if errors.get("base") == "already_claimed":
+                # Somebody gave it a login in the meantime: ask for that one.
+                if self.unique_id is None:
+                    return await self.async_step_user()
+                return await self.async_step_zeroconf_confirm()
+        return self.async_show_form(
+            step_id="claim",
+            data_schema=probatio.Schema({}),
+            errors=errors,
+            description_placeholders={"name": self._discovered_name},
+        )
 
     async def async_step_zeroconf_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Ask for the login of a discovered camera."""
         errors: dict[str, str] = {}
+        host, port = self._discovered[CONF_HOST], self._discovered[CONF_PORT]
         if user_input is not None:
             data = {**self._discovered, **user_input}
             info, errors = await self._async_probe(data, self.unique_id)
             if info is not None:
                 return self._async_create(info, data)
+        # The camera may have been reset since it was discovered (or since this
+        # form was shown): then it has no login to ask for, and is claimed instead.
+        if (
+            user_input is None or errors.get("base") == "invalid_auth"
+        ) and await self._async_is_unclaimed(host, port):
+            return await self.async_step_claim()
         return self.async_show_form(
             step_id="zeroconf_confirm",
             data_schema=self.add_suggested_values_to_schema(LOGIN_SCHEMA, user_input),
@@ -217,6 +318,11 @@ class CloudCamConfigFlow(ConfigFlow, domain=DOMAIN):
         """Ask for the user name and password again."""
         entry = self._get_reauth_entry()
         errors: dict[str, str] = {}
+        if user_input is None and await self._async_is_unclaimed(
+            entry.data[CONF_HOST], entry.data[CONF_PORT]
+        ):
+            # The camera was reset with its button: it has no login to ask for.
+            return await self.async_step_reauth_claim()
         if user_input is not None:
             info, errors = await self._async_probe(
                 {**entry.data, **user_input}, entry.unique_id
@@ -232,6 +338,33 @@ class CloudCamConfigFlow(ConfigFlow, domain=DOMAIN):
                 user_input or {CONF_USERNAME: entry.data[CONF_USERNAME]},
             ),
             errors=errors,
+        )
+
+    async def async_step_reauth_claim(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Give a camera that was reset a new login."""
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            info, data, errors = await self._async_claim(
+                entry.data[CONF_HOST], entry.data[CONF_PORT], entry.unique_id
+            )
+            if info is not None:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data_updates={
+                        CONF_USERNAME: data[CONF_USERNAME],
+                        CONF_PASSWORD: data[CONF_PASSWORD],
+                    },
+                )
+            if errors.get("base") == "already_claimed":
+                return await self.async_step_reauth_confirm({})
+        return self.async_show_form(
+            step_id="reauth_claim",
+            data_schema=probatio.Schema({}),
+            errors=errors,
+            description_placeholders={"name": entry.title},
         )
 
     async def async_step_reconfigure(

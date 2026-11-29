@@ -17,6 +17,14 @@ CONF_RTSP_PORT: Final = "rtsp_port"
 # viewers and the status light, and /status-light and /identify exist.
 API_WITH_STATUS_LIGHT: Final = 2
 
+# Claiming: Home Assistant gives an unclaimed camera a login of its own making.
+CLAIM_USERNAME: Final = "hass"
+# Bytes of randomness in the password (it comes out about 43 characters long).
+CLAIM_PASSWORD_BYTES: Final = 32
+# Seconds the camera gets to start its services again with the new login.
+CLAIM_SETTLE_TIMEOUT: Final = 40
+CLAIM_SETTLE_INTERVAL: Final = 1.0
+
 DEFAULT_PORT: Final = 8555
 
 # Seconds between two reads of the camera's status.
