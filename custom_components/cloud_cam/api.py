@@ -1,0 +1,238 @@
+"""Client for the control service of a Cloud Cam running local firmware."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from http import HTTPStatus
+import re
+from typing import Any, Final
+from urllib.parse import quote
+
+import httpx2
+
+# Seconds.
+CONNECT_TIMEOUT: Final = 5.0
+REQUEST_TIMEOUT: Final = 10.0
+PLAY_TIMEOUT: Final = 30.0
+
+SPEAKER_VOLUME_MAX: Final = 100
+MIC_VOLUME_MAX: Final = 12
+NIGHT_VISION_MODES: Final = ("auto", "day", "night")
+
+# The camera's id: its Wi-Fi MAC as 12 lower-case hex digits.
+CAMERA_ID_RE: Final = re.compile(r"[0-9a-f]{12}")
+
+PATH_INFO: Final = "/info"
+PATH_STATUS: Final = "/status"
+PATH_SPEAKER_VOLUME: Final = "/speaker-volume"
+PATH_MIC_VOLUME: Final = "/mic-volume"
+PATH_NIGHT_VISION: Final = "/night-vision"
+PATH_PLAY: Final = "/play"
+PATH_STOP: Final = "/stop"
+
+CONTENT_TYPE_TEXT: Final = "text/plain"
+CONTENT_TYPE_WAV: Final = "audio/wav"
+
+
+class CloudCamError(Exception):
+    """Base class for Cloud Cam errors."""
+
+
+class CloudCamAuthError(CloudCamError):
+    """The camera rejected the user name or password."""
+
+
+class CloudCamConnectionError(CloudCamError):
+    """The camera could not be reached."""
+
+
+class CloudCamResponseError(CloudCamError):
+    """The camera gave an answer other than the expected one."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        """Keep the HTTP status, if there was one."""
+        super().__init__(message)
+        self.status = status
+
+
+@dataclass(frozen=True, slots=True)
+class CloudCamInfo:
+    """The answer of /info."""
+
+    id: str
+    name: str
+    model: str
+    firmware: str
+    rtsp_port: int
+    api: int
+
+
+@dataclass(frozen=True, slots=True)
+class CloudCamStatus:
+    """The answer of /status."""
+
+    playing: bool
+    speaker_volume: int
+    mic_volume: int
+    night_vision: str
+
+
+def _url_host(host: str) -> str:
+    """Return a host ready for a URL (an IPv6 address needs brackets)."""
+    return f"[{host}]" if ":" in host else host
+
+
+def rtsp_url(host: str, port: int, username: str, password: str) -> str:
+    """Return the URL of the camera's stream, login included."""
+    login = f"{quote(username, safe='')}:{quote(password, safe='')}"
+    return f"rtsp://{login}@{_url_host(host)}:{port}/"
+
+
+class CloudCamClient:
+    """Talk to one camera's control service."""
+
+    def __init__(
+        self,
+        client: httpx2.AsyncClient,
+        host: str,
+        port: int,
+        username: str,
+        password: str,
+    ) -> None:
+        """Set up the client; nothing is sent yet."""
+        self._client = client
+        self._base_url = f"http://{_url_host(host)}:{port}"
+        self._username = username
+        self._password = password
+        # Kept between requests: it reuses the camera's last challenge, so a
+        # request needs a second round only when that challenge has expired.
+        self._auth = self._new_auth()
+        # The camera answers one request per connection; send them in turn.
+        self._lock = asyncio.Lock()
+
+    def _new_auth(self) -> httpx2.DigestAuth:
+        """Return a login that has no challenge from the camera yet."""
+        return httpx2.DigestAuth(self._username, self._password)
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        content: bytes | None = None,
+        content_type: str | None = None,
+        params: dict[str, Any] | None = None,
+        timeout: float = REQUEST_TIMEOUT,
+    ) -> httpx2.Response:
+        """Send one request and return the camera's 200 answer."""
+        # The camera closes the connection after each answer; say so up front
+        # so that no connection is kept for reuse.
+        headers = {"Connection": "close"}
+        if content_type is not None:
+            headers["Content-Type"] = content_type
+        try:
+            async with self._lock:
+                response = await self._client.request(
+                    method,
+                    f"{self._base_url}{path}",
+                    content=content,
+                    params=params,
+                    headers=headers,
+                    auth=self._auth,
+                    timeout=httpx2.Timeout(timeout, connect=CONNECT_TIMEOUT),
+                )
+        except (httpx2.HTTPError, httpx2.InvalidURL) as err:
+            raise CloudCamConnectionError(str(err) or type(err).__name__) from err
+        if response.status_code == HTTPStatus.UNAUTHORIZED:
+            raise CloudCamAuthError("The camera rejected the user name or password")
+        if response.status_code != HTTPStatus.OK:
+            raise CloudCamResponseError(
+                f"{method} {path} answered {response.status_code}",
+                response.status_code,
+            )
+        return response
+
+    async def _get_json(self, path: str) -> dict[str, Any]:
+        """Return the JSON object the camera answers with."""
+        response = await self._request("GET", path)
+        try:
+            data = response.json()
+        except ValueError as err:
+            raise CloudCamResponseError(f"{path} did not answer with JSON") from err
+        if not isinstance(data, dict):
+            raise CloudCamResponseError(f"{path} did not answer with an object")
+        return data
+
+    async def get_info(self) -> CloudCamInfo:
+        """Read what the camera is."""
+        data = await self._get_json(PATH_INFO)
+        try:
+            info = CloudCamInfo(
+                id=data["id"],
+                name=str(data["name"]),
+                model=str(data["model"]),
+                firmware=str(data["firmware"]),
+                rtsp_port=int(data["rtsp_port"]),
+                api=int(data["api"]),
+            )
+        except (KeyError, TypeError, ValueError) as err:
+            raise CloudCamResponseError(f"Unexpected answer from {PATH_INFO}") from err
+        if not isinstance(info.id, str) or not CAMERA_ID_RE.fullmatch(info.id):
+            raise CloudCamResponseError(f"Unexpected id from {PATH_INFO}")
+        return info
+
+    async def get_status(self) -> CloudCamStatus:
+        """Read the camera's current values."""
+        data = await self._get_json(PATH_STATUS)
+        try:
+            return CloudCamStatus(
+                playing=bool(data["playing"]),
+                speaker_volume=int(data["speaker_volume"]),
+                mic_volume=int(data["mic_volume"]),
+                night_vision=str(data["night_vision"]),
+            )
+        except (KeyError, TypeError, ValueError) as err:
+            raise CloudCamResponseError(
+                f"Unexpected answer from {PATH_STATUS}"
+            ) from err
+
+    async def _put_text(self, path: str, value: str) -> None:
+        """Set one value on the camera."""
+        await self._request(
+            "PUT", path, content=value.encode(), content_type=CONTENT_TYPE_TEXT
+        )
+
+    async def set_speaker_volume(self, volume: int) -> None:
+        """Set the speaker volume (0-100), used from the next sound on."""
+        await self._put_text(PATH_SPEAKER_VOLUME, str(volume))
+
+    async def set_mic_volume(self, volume: int) -> None:
+        """Set the microphone volume (0-12)."""
+        await self._put_text(PATH_MIC_VOLUME, str(volume))
+
+    async def set_night_vision(self, mode: str) -> None:
+        """Set night vision to auto, day or night."""
+        await self._put_text(PATH_NIGHT_VISION, mode)
+
+    async def play(self, wav: bytes, volume: int | None = None) -> None:
+        """Play a 16-bit PCM WAV file, optionally at a volume for this sound only.
+
+        Raises CloudCamResponseError with status 409 while a sound is playing.
+        """
+        # Log in afresh with a small request first: the upload then carries a
+        # login the camera accepts, and the sound is sent only once.
+        self._auth = self._new_auth()
+        await self.get_status()
+        await self._request(
+            "POST",
+            PATH_PLAY,
+            content=wav,
+            content_type=CONTENT_TYPE_WAV,
+            params=None if volume is None else {"volume": volume},
+            timeout=PLAY_TIMEOUT,
+        )
+
+    async def stop(self) -> None:
+        """Stop the sound that is playing, if any."""
+        await self._request("POST", PATH_STOP)

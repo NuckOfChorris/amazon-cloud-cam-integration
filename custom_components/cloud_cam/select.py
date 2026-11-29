@@ -1,0 +1,44 @@
+"""Select platform for the Cloud Cam integration."""
+
+from __future__ import annotations
+
+from homeassistant.components.select import SelectEntity
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .api import NIGHT_VISION_MODES
+from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
+from .entity import CloudCamEntity
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: CloudCamConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add the night vision select."""
+    async_add_entities([CloudCamNightVisionSelect(entry.runtime_data)])
+
+
+class CloudCamNightVisionSelect(CloudCamEntity, SelectEntity):
+    """The camera's night vision mode, shown as the camera reports it."""
+
+    _attr_translation_key = "night_vision"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_options = list(NIGHT_VISION_MODES)
+
+    def __init__(self, coordinator: CloudCamCoordinator) -> None:
+        """Set up the select."""
+        super().__init__(coordinator, "night_vision")
+
+    @property
+    def current_option(self) -> str:
+        """Return the camera's own mode."""
+        return self.coordinator.data.night_vision
+
+    async def async_select_option(self, option: str) -> None:
+        """Send the new mode to the camera."""
+        await self.coordinator.async_write(
+            self.coordinator.client.set_night_vision(option)
+        )

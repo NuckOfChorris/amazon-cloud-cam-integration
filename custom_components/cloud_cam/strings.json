@@ -1,0 +1,133 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Add a Cloud Cam",
+        "description": "Enter the camera's address and the login of its local firmware.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "username": "User name",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "The camera's network name or IP address.",
+          "port": "The port of the camera's control service.",
+          "username": "The user name set in the camera's firmware.",
+          "password": "The password set in the camera's firmware."
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "Cloud Cam found",
+        "description": "Enter the login of {name} to add it to Home Assistant.",
+        "data": {
+          "username": "User name",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "The user name set in the camera's firmware.",
+          "password": "The password set in the camera's firmware."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Log in again",
+        "description": "{name} no longer accepts the stored login. Enter its user name and password again.",
+        "data": {
+          "username": "User name",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "The user name set in the camera's firmware.",
+          "password": "The password set in the camera's firmware."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the connection",
+        "description": "Change how {name} is reached. The password has to be entered again.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "username": "User name",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "The camera's network name or IP address.",
+          "port": "The port of the camera's control service.",
+          "username": "The user name set in the camera's firmware.",
+          "password": "The password set in the camera's firmware."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The camera could not be reached.",
+      "invalid_auth": "The camera did not accept the user name or password.",
+      "wrong_device": "A different camera answered at this address.",
+      "unknown": "Something unexpected went wrong. The log has the details."
+    },
+    "abort": {
+      "already_configured": "This camera is already set up.",
+      "invalid_discovery_info": "The announcement found on the network is not from a usable Cloud Cam.",
+      "reauth_successful": "The new login was saved.",
+      "reconfigure_successful": "The new connection was saved."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Cloud Cam options",
+        "data": {
+          "scan_interval": "Polling interval (seconds)"
+        },
+        "data_description": {
+          "scan_interval": "How often the camera's values are read, from 5 to 300 seconds."
+        }
+      }
+    }
+  },
+  "entity": {
+    "media_player": {
+      "speaker": {
+        "name": "Speaker"
+      }
+    },
+    "number": {
+      "speaker_volume": {
+        "name": "Speaker volume"
+      },
+      "mic_volume": {
+        "name": "Microphone volume"
+      }
+    },
+    "select": {
+      "night_vision": {
+        "name": "Night vision",
+        "state": {
+          "auto": "Automatic",
+          "day": "Day",
+          "night": "Night"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "The camera did not accept the user name or password."
+    },
+    "cannot_reach": {
+      "message": "The camera could not be read: {error}"
+    },
+    "command_failed": {
+      "message": "The camera did not carry out the command: {error}"
+    },
+    "wrong_device": {
+      "message": "A different camera answered at the stored address."
+    },
+    "conversion_failed": {
+      "message": "The media could not be converted to sound for the camera."
+    },
+    "conversion_timeout": {
+      "message": "Converting the media to sound for the camera took too long."
+    }
+  }
+}
