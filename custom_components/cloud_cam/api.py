@@ -20,6 +20,7 @@ PLAY_TIMEOUT: Final = 30.0
 
 SPEAKER_VOLUME_MAX: Final = 100
 MIC_VOLUME_MAX: Final = 12
+IR_LEVEL_MAX: Final = 100
 NIGHT_VISION_MODES: Final = ("auto", "day", "night")
 
 # The camera's id: its Wi-Fi MAC as 12 lower-case hex digits.
@@ -33,6 +34,8 @@ PATH_NIGHT_VISION: Final = "/night-vision"
 PATH_PLAY: Final = "/play"
 PATH_STOP: Final = "/stop"
 PATH_STATUS_LIGHT: Final = "/status-light"
+PATH_IR_FIXED: Final = "/ir-fixed"
+PATH_IR_LEVEL: Final = "/ir-level"
 PATH_IDENTIFY: Final = "/identify"
 PATH_CLAIM: Final = "/claim"
 
@@ -104,6 +107,9 @@ class CloudCamStatus:
     # Not reported by older firmware (api 1): None then.
     viewers: int | None = None
     status_light: bool | None = None
+    # Not reported before api 4: None then.
+    ir_fixed: bool | None = None
+    ir_level: int | None = None
 
 
 def _url_host(host: str) -> str:
@@ -297,6 +303,12 @@ class CloudCamClient:
                     if data.get("status_light") is None
                     else bool(data["status_light"])
                 ),
+                ir_fixed=(
+                    None if data.get("ir_fixed") is None else bool(data["ir_fixed"])
+                ),
+                ir_level=(
+                    None if data.get("ir_level") is None else int(data["ir_level"])
+                ),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(
@@ -342,6 +354,14 @@ class CloudCamClient:
     async def set_status_light(self, on: bool) -> None:
         """Let the front light show that the stream is in use, or keep it dark."""
         await self._put_text(PATH_STATUS_LIGHT, "on" if on else "off")
+
+    async def set_ir_fixed(self, on: bool) -> None:
+        """Hold the infrared LEDs at the set level, or leave them to the camera."""
+        await self._put_text(PATH_IR_FIXED, "on" if on else "off")
+
+    async def set_ir_level(self, level: int) -> None:
+        """Set the infrared LEDs' level (0-100), used while it is held."""
+        await self._put_text(PATH_IR_LEVEL, str(level))
 
     async def identify(self) -> None:
         """Flash the front light for a few seconds."""

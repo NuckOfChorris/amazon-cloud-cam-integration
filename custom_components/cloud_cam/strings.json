@@ -113,6 +113,9 @@
       },
       "mic_volume": {
         "name": "Microphone volume"
+      },
+      "ir_level": {
+        "name": "Infrared brightness"
       }
     },
     "select": {
@@ -128,6 +131,9 @@
     "switch": {
       "status_light": {
         "name": "Status light"
+      },
+      "ir_fixed": {
+        "name": "Fixed infrared brightness"
       }
     }
   },

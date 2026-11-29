@@ -16,6 +16,9 @@ CONF_RTSP_PORT: Final = "rtsp_port"
 # From this version of the camera's control service on, /status reports the
 # viewers and the status light, and /status-light and /identify exist.
 API_WITH_STATUS_LIGHT: Final = 2
+# From this version on, /status reports the infrared setting, and /ir-fixed
+# and /ir-level exist.
+API_WITH_INFRARED: Final = 4
 
 # Claiming: Home Assistant gives an unclaimed camera a login of its own making.
 CLAIM_USERNAME: Final = "hass"

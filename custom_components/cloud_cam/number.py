@@ -10,24 +10,35 @@ from homeassistant.components.number import (
     NumberEntityDescription,
     NumberMode,
 )
-from homeassistant.const import EntityCategory
+from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .api import MIC_VOLUME_MAX, SPEAKER_VOLUME_MAX, CloudCamClient, CloudCamStatus
+from .api import (
+    IR_LEVEL_MAX,
+    MIC_VOLUME_MAX,
+    SPEAKER_VOLUME_MAX,
+    CloudCamClient,
+    CloudCamStatus,
+)
+from .const import API_WITH_INFRARED
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
 
 VOLUME_MIN = 0
 VOLUME_STEP = 1
+# The oldest version of the camera's control service: every number that
+# names no other is there from this one on.
+API_FIRST = 1
 
 
 @dataclass(frozen=True, kw_only=True)
 class CloudCamNumberEntityDescription(NumberEntityDescription):
-    """A volume of the camera: where to read it and how to set it."""
+    """A number of the camera: where to read it and how to set it."""
 
-    value_fn: Callable[[CloudCamStatus], int]
+    value_fn: Callable[[CloudCamStatus], int | None]
     set_fn: Callable[[CloudCamClient, int], Awaitable[None]]
+    min_api: int = API_FIRST
 
 
 NUMBERS: tuple[CloudCamNumberEntityDescription, ...] = (
@@ -53,6 +64,19 @@ NUMBERS: tuple[CloudCamNumberEntityDescription, ...] = (
         value_fn=lambda status: status.mic_volume,
         set_fn=CloudCamClient.set_mic_volume,
     ),
+    CloudCamNumberEntityDescription(
+        key="ir_level",
+        translation_key="ir_level",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.SLIDER,
+        native_min_value=VOLUME_MIN,
+        native_max_value=IR_LEVEL_MAX,
+        native_step=VOLUME_STEP,
+        native_unit_of_measurement=PERCENTAGE,
+        value_fn=lambda status: status.ir_level,
+        set_fn=CloudCamClient.set_ir_level,
+        min_api=API_WITH_INFRARED,
+    ),
 )
 
 
@@ -61,14 +85,17 @@ async def async_setup_entry(
     entry: CloudCamConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add the volume sliders."""
+    """Add the sliders that the camera's firmware has."""
+    coordinator = entry.runtime_data
     async_add_entities(
-        CloudCamNumber(entry.runtime_data, description) for description in NUMBERS
+        CloudCamNumber(coordinator, description)
+        for description in NUMBERS
+        if coordinator.info.api >= description.min_api
     )
 
 
 class CloudCamNumber(CloudCamEntity, NumberEntity):
-    """A volume of the camera, shown as the camera reports it."""
+    """A number of the camera, shown as the camera reports it."""
 
     entity_description: CloudCamNumberEntityDescription
 
@@ -82,7 +109,7 @@ class CloudCamNumber(CloudCamEntity, NumberEntity):
         self.entity_description = description
 
     @property
-    def native_value(self) -> int:
+    def native_value(self) -> int | None:
         """Return the camera's own value."""
         return self.entity_description.value_fn(self.coordinator.data)
 

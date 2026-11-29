@@ -26,11 +26,14 @@ One device per camera, with these entities:
 | Stream in use | Binary sensor | On while something is taking the camera's stream; the attribute `viewers` says how many |
 | Status light | Switch | Whether the front light shows that the stream is in use |
 | Identify | Button | Flashes the front light for ten seconds |
+| Fixed infrared brightness | Switch | Off: the camera sets the brightness of its infrared LEDs itself at night. On: they are held at the level below |
+| Infrared brightness | Number | 0 to 100 %, used while the switch above is on; 0 keeps the LEDs off (useful behind glass) |
 
 Entity IDs follow the name you give the device.
 
-The last three need camera firmware that reports them (control service
-version 2); with older firmware they are simply not created.
+Stream in use, Status light and Identify need camera firmware that reports
+them (control service version 2), the two infrared entities version 4; with
+older firmware they are simply not created.
 
 ### The front light
 
