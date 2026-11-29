@@ -23,8 +23,29 @@ One device per camera, with these entities:
 | Speaker volume | Number | 0 to 100 |
 | Microphone volume | Number | 0 to 12 |
 | Night vision | Select | Automatic, Day or Night |
+| Stream in use | Binary sensor | On while something is taking the camera's stream; the attribute `viewers` says how many |
+| Status light | Switch | Whether the front light shows that the stream is in use |
+| Identify | Button | Flashes the front light for ten seconds |
 
 Entity IDs follow the name you give the device.
+
+The last three need camera firmware that reports them (control service
+version 2); with older firmware they are simply not created.
+
+### The front light
+
+| Light | Meaning |
+| --- | --- |
+| Off | Running, nobody is taking the stream |
+| Steady blue | The stream is in use |
+| Red and green, flashing | A fault: no picture from the camera's video chip, or no network address |
+| White, flashing | Identify |
+| Blue, flashing | Starting |
+
+"In use" means a client is connected to the stream. Home Assistant is such a
+client whenever the picture is open somewhere, and for a short while after it
+is closed. **Stream in use** is read with the camera's other values, so it can
+lag by the polling interval.
 
 ## Requirements
 

@@ -13,6 +13,10 @@ MODEL: Final = "Cloud Cam (PB04JL)"
 
 CONF_RTSP_PORT: Final = "rtsp_port"
 
+# From this version of the camera's control service on, /status reports the
+# viewers and the status light, and /status-light and /identify exist.
+API_WITH_STATUS_LIGHT: Final = 2
+
 DEFAULT_PORT: Final = 8555
 
 # Seconds between two reads of the camera's status.

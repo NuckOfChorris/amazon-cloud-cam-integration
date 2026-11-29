@@ -86,6 +86,11 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "stream_in_use": {
+        "name": "Stream in use"
+      }
+    },
     "media_player": {
       "speaker": {
         "name": "Speaker"
@@ -107,6 +112,11 @@
           "day": "Day",
           "night": "Night"
         }
+      }
+    },
+    "switch": {
+      "status_light": {
+        "name": "Status light"
       }
     }
   },

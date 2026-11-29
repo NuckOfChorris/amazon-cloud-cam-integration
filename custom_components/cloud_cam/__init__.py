@@ -9,10 +9,13 @@ from .const import CONF_RTSP_PORT
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 
 PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
     Platform.CAMERA,
     Platform.MEDIA_PLAYER,
     Platform.NUMBER,
     Platform.SELECT,
+    Platform.SWITCH,
 ]
 
 

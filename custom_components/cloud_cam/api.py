@@ -30,6 +30,8 @@ PATH_MIC_VOLUME: Final = "/mic-volume"
 PATH_NIGHT_VISION: Final = "/night-vision"
 PATH_PLAY: Final = "/play"
 PATH_STOP: Final = "/stop"
+PATH_STATUS_LIGHT: Final = "/status-light"
+PATH_IDENTIFY: Final = "/identify"
 
 CONTENT_TYPE_TEXT: Final = "text/plain"
 CONTENT_TYPE_WAV: Final = "audio/wav"
@@ -76,6 +78,9 @@ class CloudCamStatus:
     speaker_volume: int
     mic_volume: int
     night_vision: str
+    # Not reported by older firmware (api 1): None then.
+    viewers: int | None = None
+    status_light: bool | None = None
 
 
 def _url_host(host: str) -> str:
@@ -191,6 +196,12 @@ class CloudCamClient:
                 speaker_volume=int(data["speaker_volume"]),
                 mic_volume=int(data["mic_volume"]),
                 night_vision=str(data["night_vision"]),
+                viewers=None if data.get("viewers") is None else int(data["viewers"]),
+                status_light=(
+                    None
+                    if data.get("status_light") is None
+                    else bool(data["status_light"])
+                ),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(
@@ -232,6 +243,14 @@ class CloudCamClient:
             params=None if volume is None else {"volume": volume},
             timeout=PLAY_TIMEOUT,
         )
+
+    async def set_status_light(self, on: bool) -> None:
+        """Let the front light show that the stream is in use, or keep it dark."""
+        await self._put_text(PATH_STATUS_LIGHT, "on" if on else "off")
+
+    async def identify(self) -> None:
+        """Flash the front light for a few seconds."""
+        await self._request("POST", PATH_IDENTIFY)
 
     async def stop(self) -> None:
         """Stop the sound that is playing, if any."""
