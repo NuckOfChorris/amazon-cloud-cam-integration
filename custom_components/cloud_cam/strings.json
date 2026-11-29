@@ -89,16 +89,20 @@
         "title": "Cloud Cam options",
         "menu_options": {
           "settings": "Settings",
-          "firmware": "Upload a firmware file"
+          "firmware": "Upload a firmware file",
+          "wifi": "Add a Wi-Fi network",
+          "wifi_remove": "Remove a Wi-Fi network"
         }
       },
       "settings": {
         "title": "Cloud Cam settings",
         "data": {
-          "scan_interval": "Polling interval (seconds)"
+          "scan_interval": "Polling interval (seconds)",
+          "motion_interval": "Motion polling interval (seconds)"
         },
         "data_description": {
-          "scan_interval": "How often the camera's values are read, from 5 to 300 seconds."
+          "scan_interval": "How often the camera's values are read, from 5 to 300 seconds.",
+          "motion_interval": "How often the camera is asked whether something moves, from 1 to 9 seconds. The camera holds motion for ten seconds, so nothing is missed."
         }
       },
       "firmware": {
@@ -107,19 +111,45 @@
         "data": {
           "firmware_file": "Update file"
         }
+      },
+      "wifi": {
+        "title": "Add a Wi-Fi network",
+        "description": "The camera remembers up to {max} networks and joins whichever is in range, preferring the one stored last. Adding one does not remove the others, so a mistake here cannot cut the camera off.\n\nStored now: {networks}\nConnected to: {connected} (Wi-Fi is {state})\n\nThe password is turned into the network's key here in Home Assistant and sent to the camera encrypted; the password itself is not sent or stored. WPA2 networks only.",
+        "data": {
+          "wifi_ssid": "Network name",
+          "wifi_password": "Password"
+        }
+      },
+      "wifi_remove": {
+        "title": "Remove a Wi-Fi network",
+        "description": "The camera forgets the network you choose. It is connected to: {connected}. Do not remove the network it is connected through unless another stored network is in range, or the camera will be out of reach.",
+        "data": {
+          "wifi_ssid": "Network"
+        }
       }
     },
     "error": {
-      "not_firmware": "That is not an update file for these cameras."
+      "not_firmware": "That is not an update file for these cameras.",
+      "wifi_ssid_length": "A network name has 1 to 32 characters.",
+      "wifi_password_length": "A WPA2 password has 8 to 63 characters.",
+      "wifi_refused": "The camera did not do it: {detail}"
     },
     "abort": {
-      "firmware_stored": "The update file {name} is stored. Open a camera's Firmware entity to install it."
+      "firmware_stored": "The update file {name} is stored. Open a camera's Firmware entity to install it.",
+      "wifi_stored": "The camera has stored the network {name} and will join it when it is in range.",
+      "wifi_removed": "The camera has forgotten the network {name}.",
+      "wifi_none": "The camera has no Wi-Fi network stored.",
+      "not_loaded": "The camera is not set up at the moment. Try again when it is reachable.",
+      "cannot_connect": "The camera did not answer."
     }
   },
   "entity": {
     "binary_sensor": {
       "stream_in_use": {
         "name": "Stream in use"
+      },
+      "motion": {
+        "name": "Motion"
       }
     },
     "media_player": {
@@ -136,6 +166,9 @@
       },
       "ir_level": {
         "name": "Infrared brightness"
+      },
+      "motion_sensitivity": {
+        "name": "Motion sensitivity"
       }
     },
     "select": {

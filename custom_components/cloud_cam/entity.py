@@ -10,7 +10,7 @@ from homeassistant.helpers.device_registry import (
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, ETHERNET_MAC_FIRST_OCTET_XOR, MANUFACTURER, MODEL
-from .coordinator import CloudCamCoordinator
+from .coordinator import CloudCamCoordinator, CloudCamMotionCoordinator
 
 # Hex digits of one MAC octet.
 _OCTET_DIGITS = 2
@@ -23,6 +23,20 @@ def _network_macs(camera_id: str) -> set[str]:
     return {format_mac(camera_id), format_mac(ethernet_id)}
 
 
+def _device_info(coordinator: CloudCamCoordinator) -> DeviceInfo:
+    """Return the device a camera's entities belong to."""
+    info = coordinator.info
+    return DeviceInfo(
+        identifiers={(DOMAIN, info.id)},
+        connections={(CONNECTION_NETWORK_MAC, mac) for mac in _network_macs(info.id)},
+        manufacturer=MANUFACTURER,
+        model=MODEL,
+        model_id=info.model,
+        name=coordinator.config_entry.title,
+        sw_version=info.firmware,
+    )
+
+
 class CloudCamEntity(CoordinatorEntity[CloudCamCoordinator]):
     """An entity of one camera."""
 
@@ -31,16 +45,22 @@ class CloudCamEntity(CoordinatorEntity[CloudCamCoordinator]):
     def __init__(self, coordinator: CloudCamCoordinator, key: str) -> None:
         """Set the unique id and the device this entity belongs to."""
         super().__init__(coordinator)
-        info = coordinator.info
-        self._attr_unique_id = f"{info.id}_{key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, info.id)},
-            connections={
-                (CONNECTION_NETWORK_MAC, mac) for mac in _network_macs(info.id)
-            },
-            manufacturer=MANUFACTURER,
-            model=MODEL,
-            model_id=info.model,
-            name=coordinator.config_entry.title,
-            sw_version=info.firmware,
-        )
+        self._attr_unique_id = f"{coordinator.info.id}_{key}"
+        self._attr_device_info = _device_info(coordinator)
+
+
+class CloudCamMotionEntity(CoordinatorEntity[CloudCamMotionCoordinator]):
+    """An entity of one camera that follows its motion state."""
+
+    _attr_has_entity_name = True
+
+    def __init__(
+        self,
+        camera: CloudCamCoordinator,
+        coordinator: CloudCamMotionCoordinator,
+        key: str,
+    ) -> None:
+        """Set the unique id and the device this entity belongs to."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{camera.info.id}_{key}"
+        self._attr_device_info = _device_info(camera)

@@ -28,12 +28,17 @@ One device per camera, with these entities:
 | Identify | Button | Flashes the front light for ten seconds |
 | Fixed infrared brightness | Switch | Off: the camera sets the brightness of its infrared LEDs itself at night. On: they are held at the level below |
 | Infrared brightness | Number | 0 to 100 %, used while the switch above is on; 0 keeps the LEDs off (useful behind glass) |
+| Firmware | Update | The firmware the camera runs; installs an update file you have uploaded (see below) |
+| Motion | Binary sensor | On while something moves in the picture; the camera decides, and holds it for ten seconds after the last movement |
+| Motion sensitivity | Number | 0 to 100: 0 switches the detector off, 33 is low, 66 medium, 100 high |
 
 Entity IDs follow the name you give the device.
 
-Stream in use, Status light and Identify need camera firmware that reports
-them (control service version 2), the two infrared entities version 4; with
-older firmware they are simply not created.
+Entities appear only when the camera's firmware has them. By version of its
+control service: Stream in use, Status light and Identify from 2, Firmware
+from 3, the two infrared entities from 4, Motion and Motion sensitivity from
+6. With older firmware they are simply not created; after a firmware update
+the integration sets the camera up again and they appear.
 
 ### The front light
 
@@ -81,8 +86,70 @@ service (8555 unless you changed it), and the login.
 
 If the camera's address changes later, the integration follows it through
 discovery. The address and the login can also be changed by hand with
-**Reconfigure** on the integration entry. **Configure** sets how often the
-camera's values are read (30 seconds unless changed).
+**Reconfigure** on the integration entry. **Configure** opens a menu:
+
+- **Settings**: how often the camera's values are read (30 seconds unless
+  changed) and how often it is asked about motion (2 seconds).
+- **Upload a firmware file**, **Add a Wi-Fi network**, **Remove a Wi-Fi
+  network**: see the sections below. Each is offered only if the camera's
+  firmware supports it.
+
+## Motion
+
+The camera runs its own motion detector on analysis data that its video chip
+produces for every frame, so it costs the camera almost nothing and Home
+Assistant does not have to decode any video. The **Motion** sensor turns on
+within a second or so of movement (Home Assistant asks every 2 seconds) and
+off ten seconds after the last movement. Tune it with **Motion sensitivity**.
+The detector ignores the moment the camera switches between day and night
+vision. While the detector is not running (for example during a restart of
+the stream) the sensor shows *Unknown*.
+
+Motion is not object recognition: it cannot tell a person from a cat or a
+moving shadow. Use it as a trigger, or pair the camera with an NVR such as
+Frigate for person, pet or vehicle detection.
+
+## Firmware updates
+
+Firmware for these cameras is built and signed by you, with the firmware
+project's tools (`update_sign.py` makes a `.ccupdate` file). To install one:
+
+1. **Configure > Upload a firmware file** and choose the `.ccupdate` file.
+   Home Assistant keeps it (in `cloud_cam/firmware.ccupdate` in its
+   configuration folder); nothing is sent to a camera yet. One uploaded file
+   serves all your cameras.
+2. Every camera that runs another firmware now shows an update under its
+   **Firmware** entity. Press **Install** there.
+
+The camera checks the file's signature itself and refuses anything not signed
+with your update key: the camera's login alone cannot install firmware. It
+writes the new firmware to its spare slot, restarts into it on trial, and
+confirms it once it works (picture, a network address, and a login accepted,
+which Home Assistant's own polling provides). That takes about a minute and a
+half. If the new firmware does not work, the camera returns to the old one by
+itself (after three attempts of five minutes each) and the install ends with
+an error that says so. A refused file ends with the camera's reason.
+
+Uploading a file with an older firmware works the same way: the update entity
+offers whatever was uploaded last if it differs from what the camera runs.
+
+## Wi-Fi
+
+The camera remembers up to four Wi-Fi networks and joins whichever is in
+range, preferring the one stored last. **Configure > Add a Wi-Fi network**
+stores another one beside those it has; nothing is removed, so a typing
+mistake cannot cut the camera off. That is also how to move the camera to a
+new network without a cable: add the new network while the camera is still
+reachable over the old one, switch routers, and remove the old network
+afterwards if you like. A phone's hotspot stored as a second network is a
+useful way back in should the main network ever disappear.
+
+The password is turned into the network's WPA2 key inside Home Assistant and
+sent to the camera encrypted (NaCl box, to a key the camera makes at every
+start); the password itself is neither sent nor stored. WPA2 networks only.
+
+**Remove a Wi-Fi network** makes the camera forget one. Do not remove the
+network it is connected through unless another stored network is in range.
 
 ## A camera without a login: claiming
 

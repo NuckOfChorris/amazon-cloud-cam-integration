@@ -12,6 +12,7 @@ MANUFACTURER: Final = "Amazon"
 MODEL: Final = "Cloud Cam (PB04JL)"
 
 CONF_RTSP_PORT: Final = "rtsp_port"
+CONF_MOTION_INTERVAL: Final = "motion_interval"
 
 # From this version of the camera's control service on, /status reports the
 # viewers and the status light, and /status-light and /identify exist.
@@ -21,6 +22,11 @@ API_WITH_UPDATE: Final = 3
 # From this version on, /status reports the infrared setting, and /ir-fixed
 # and /ir-level exist.
 API_WITH_INFRARED: Final = 4
+# From this version on the camera keeps a list of Wi-Fi networks: /wifi.
+API_WITH_WIFI: Final = 5
+# From this version on the camera reports motion: /motion, and the motion
+# sensitivity in /status.
+API_WITH_MOTION: Final = 6
 
 # Claiming: Home Assistant gives an unclaimed camera a login of its own making.
 CLAIM_USERNAME: Final = "hass"
@@ -49,6 +55,18 @@ INFO_REFRESH_READS: Final = 20
 DEFAULT_SCAN_INTERVAL: Final = 30
 MIN_SCAN_INTERVAL: Final = 5
 MAX_SCAN_INTERVAL: Final = 300
+
+# Seconds between two reads of the camera's motion state. The camera holds
+# "motion" for ten seconds after the last movement, so nothing is missed at
+# any interval shorter than that.
+DEFAULT_MOTION_INTERVAL: Final = 2
+MIN_MOTION_INTERVAL: Final = 1
+MAX_MOTION_INTERVAL: Final = 9
+
+# Storing or removing a Wi-Fi network: seconds between two looks at the
+# camera's answer, and how long to wait for it.
+WIFI_RESULT_INTERVAL: Final = 0.5
+WIFI_RESULT_TIMEOUT: Final = 15
 
 # The camera's id is its Wi-Fi MAC; the Ethernet MAC differs in this one bit
 # of the first octet.

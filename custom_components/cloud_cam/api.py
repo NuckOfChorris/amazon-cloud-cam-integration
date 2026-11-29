@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import hashlib
 from http import HTTPStatus
 import re
 from typing import Any, Final
@@ -22,6 +23,19 @@ UPLOAD_TIMEOUT: Final = 180.0
 SPEAKER_VOLUME_MAX: Final = 100
 MIC_VOLUME_MAX: Final = 12
 IR_LEVEL_MAX: Final = 100
+MOTION_SENSITIVITY_MAX: Final = 100
+
+# A Wi-Fi network's name is 1 to 32 bytes; a WPA2 password 8 to 63 characters.
+WIFI_SSID_MAX_BYTES: Final = 32
+WIFI_PASSWORD_MIN: Final = 8
+WIFI_PASSWORD_MAX: Final = 63
+# How WPA2 turns a password and a network name into its 256-bit key.
+WPA2_KDF_HASH: Final = "sha1"
+WPA2_KDF_ROUNDS: Final = 4096
+WPA2_KEY_BYTES: Final = 32
+# What the camera says became of a request to store or remove a network.
+WIFI_RESULT_STORED: Final = "stored"
+WIFI_RESULT_REMOVED: Final = "removed"
 NIGHT_VISION_MODES: Final = ("auto", "day", "night")
 
 # The camera's id: its Wi-Fi MAC as 12 lower-case hex digits.
@@ -40,6 +54,9 @@ PATH_IR_LEVEL: Final = "/ir-level"
 PATH_IDENTIFY: Final = "/identify"
 PATH_CLAIM: Final = "/claim"
 PATH_UPDATE: Final = "/update"
+PATH_MOTION: Final = "/motion"
+PATH_MOTION_SENSITIVITY: Final = "/motion-sensitivity"
+PATH_WIFI: Final = "/wifi"
 
 # What the camera's updater says it is doing (GET /update, "state").
 UPDATE_STATE_IDLE: Final = "idle"
@@ -150,6 +167,55 @@ class CloudCamStatus:
     # Not reported before api 4: None then.
     ir_fixed: bool | None = None
     ir_level: int | None = None
+    # Not reported before api 6: None then.
+    motion_sensitivity: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CloudCamMotion:
+    """The answer of /motion."""
+
+    # Whether something moves in the picture; None when the camera's
+    # detector is not running.
+    motion: bool | None
+    # How often motion has started since the camera's stream did.
+    count: int
+    # How much, 0 to about 250: the highest of the last two seconds.
+    level: int
+
+
+@dataclass(frozen=True, slots=True)
+class CloudCamWifi:
+    """The answer of GET /wifi."""
+
+    # "off" when Wi-Fi is not running, else what the camera's Wi-Fi software
+    # says: scanning, associating, completed (connected), ...
+    state: str
+    # Which stored network it is connected to (an index into networks).
+    current: int | None
+    address: str
+    # Received strength in dBm.
+    signal: int | None
+    # The stored networks' names, preferred first.
+    networks: list[str] = field(default_factory=list)
+    max_networks: int = 0
+    # Requests handled so far, and what became of the last.
+    seq: int = 0
+    result: str = ""
+    # The camera's public key for a request (64 hex digits).
+    key: str = ""
+
+
+def wpa2_key(ssid: str, password: str) -> str:
+    """Return the key WPA2 uses for this network, as hex. Slow: not for the event loop."""
+    return hashlib.pbkdf2_hmac(
+        WPA2_KDF_HASH, password.encode(), ssid.encode(), WPA2_KDF_ROUNDS, WPA2_KEY_BYTES
+    ).hex()
+
+
+def _ssid_from_hex(name: str) -> str:
+    """Return a network name the camera gave in hexadecimal as text."""
+    return bytes.fromhex(name).decode("utf-8", "replace")
 
 
 def _url_host(host: str) -> str:
@@ -350,6 +416,11 @@ class CloudCamClient:
                 ir_level=(
                     None if data.get("ir_level") is None else int(data["ir_level"])
                 ),
+                motion_sensitivity=(
+                    None
+                    if data.get("motion_sensitivity") is None
+                    else int(data["motion_sensitivity"])
+                ),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(
@@ -403,6 +474,84 @@ class CloudCamClient:
     async def set_ir_level(self, level: int) -> None:
         """Set the infrared LEDs' level (0-100), used while it is held."""
         await self._put_text(PATH_IR_LEVEL, str(level))
+
+    async def get_motion(self) -> CloudCamMotion:
+        """Read whether something moves in the picture."""
+        data = await self._get_json(PATH_MOTION)
+        try:
+            return CloudCamMotion(
+                motion=None if data["motion"] is None else bool(data["motion"]),
+                count=int(data.get("count", 0)),
+                level=int(data.get("level", 0)),
+            )
+        except (KeyError, TypeError, ValueError) as err:
+            raise CloudCamResponseError(
+                f"Unexpected answer from {PATH_MOTION}"
+            ) from err
+
+    async def set_motion_sensitivity(self, sensitivity: int) -> None:
+        """Set the motion detector's sensitivity (0 off, to 100)."""
+        await self._put_text(PATH_MOTION_SENSITIVITY, str(sensitivity))
+
+    async def get_wifi(self) -> CloudCamWifi:
+        """Read the camera's stored Wi-Fi networks and how Wi-Fi is."""
+        data = await self._get_json(PATH_WIFI)
+        try:
+            return CloudCamWifi(
+                state=str(data["state"]),
+                current=None if data.get("current") is None else int(data["current"]),
+                address=str(data.get("address", "")),
+                signal=None if data.get("signal") is None else int(data["signal"]),
+                networks=[_ssid_from_hex(str(name)) for name in data["networks"]],
+                max_networks=int(data.get("max", 0)),
+                seq=int(data.get("seq", 0)),
+                result=str(data.get("result", "")),
+                key=str(data["key"]),
+            )
+        except (KeyError, TypeError, ValueError) as err:
+            raise CloudCamResponseError(f"Unexpected answer from {PATH_WIFI}") from err
+
+    async def _wifi_request(self, key: str, text: str) -> None:
+        """Send the camera a request about its Wi-Fi networks, sealed to its key.
+
+        The name and key of a network are nobody else's business, and the
+        login alone does not keep them from somebody listening.
+        """
+        try:
+            camera_key = PublicKey(bytes.fromhex(key))
+        except (ValueError, TypeError) as err:
+            raise CloudCamResponseError("The camera gave no usable key") from err
+        ours = PrivateKey.generate()
+        nonce = random_bytes(Box.NONCE_SIZE)
+        sealed = Box(ours, camera_key).encrypt(text.encode(), nonce)
+        body = (
+            f"{bytes(ours.public_key).hex()}\n{nonce.hex()}\n{sealed.ciphertext.hex()}\n"
+        )
+        await self._request(
+            "POST",
+            PATH_WIFI,
+            content=body.encode(),
+            content_type=CONTENT_TYPE_TEXT,
+            expected=HTTPStatus.ACCEPTED,
+        )
+
+    async def add_wifi(
+        self, key: str, ssid: str, wpa2_key_hex: str, country: str | None
+    ) -> None:
+        """Have the camera store a network beside those it has.
+
+        wpa2_key_hex comes from wpa2_key(): the password itself is not sent.
+        The camera only says that it has received the request; what became
+        of it shows in get_wifi() once "seq" has changed.
+        """
+        text = f"add\n{ssid.encode().hex()}\n{wpa2_key_hex}"
+        if country:
+            text += f"\n{country}"
+        await self._wifi_request(key, text)
+
+    async def remove_wifi(self, key: str, ssid: str) -> None:
+        """Have the camera forget a stored network."""
+        await self._wifi_request(key, f"remove\n{ssid.encode().hex()}")
 
     async def get_update_state(self) -> CloudCamUpdateState:
         """Read what the camera's updater is doing and what it did last."""

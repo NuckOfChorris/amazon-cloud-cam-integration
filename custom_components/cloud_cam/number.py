@@ -17,11 +17,12 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .api import (
     IR_LEVEL_MAX,
     MIC_VOLUME_MAX,
+    MOTION_SENSITIVITY_MAX,
     SPEAKER_VOLUME_MAX,
     CloudCamClient,
     CloudCamStatus,
 )
-from .const import API_WITH_INFRARED
+from .const import API_WITH_INFRARED, API_WITH_MOTION
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
 
@@ -76,6 +77,18 @@ NUMBERS: tuple[CloudCamNumberEntityDescription, ...] = (
         value_fn=lambda status: status.ir_level,
         set_fn=CloudCamClient.set_ir_level,
         min_api=API_WITH_INFRARED,
+    ),
+    CloudCamNumberEntityDescription(
+        key="motion_sensitivity",
+        translation_key="motion_sensitivity",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.SLIDER,
+        native_min_value=VOLUME_MIN,
+        native_max_value=MOTION_SENSITIVITY_MAX,
+        native_step=VOLUME_STEP,
+        value_fn=lambda status: status.motion_sensitivity,
+        set_fn=CloudCamClient.set_motion_sensitivity,
+        min_api=API_WITH_MOTION,
     ),
 )
 

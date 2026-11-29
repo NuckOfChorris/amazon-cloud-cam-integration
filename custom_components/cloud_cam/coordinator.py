@@ -23,11 +23,53 @@ from .api import (
     CloudCamClient,
     CloudCamError,
     CloudCamInfo,
+    CloudCamMotion,
     CloudCamStatus,
 )
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, INFO_REFRESH_READS, LOGGER
+from .const import (
+    CONF_MOTION_INTERVAL,
+    DEFAULT_MOTION_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    INFO_REFRESH_READS,
+    LOGGER,
+)
 
 type CloudCamConfigEntry = ConfigEntry[CloudCamCoordinator]
+
+
+class CloudCamMotionCoordinator(DataUpdateCoordinator[CloudCamMotion]):
+    """Ask the camera every few seconds whether something moves.
+
+    A read of its own, much more often than the camera's other values: the
+    answer is small, and motion is the one thing that must not arrive late.
+    """
+
+    def __init__(
+        self, hass: HomeAssistant, entry: CloudCamConfigEntry, client: CloudCamClient
+    ) -> None:
+        """Set up the polling interval."""
+        self.client = client
+        super().__init__(
+            hass,
+            LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} {entry.title} motion",
+            update_interval=timedelta(
+                seconds=entry.options.get(CONF_MOTION_INTERVAL, DEFAULT_MOTION_INTERVAL)
+            ),
+        )
+
+    async def _async_update_data(self) -> CloudCamMotion:
+        """Read the camera's motion state."""
+        try:
+            return await self.client.get_motion()
+        except CloudCamError as err:
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="cannot_reach",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
 
 class CloudCamCoordinator(DataUpdateCoordinator[CloudCamStatus]):
@@ -35,6 +77,8 @@ class CloudCamCoordinator(DataUpdateCoordinator[CloudCamStatus]):
 
     config_entry: CloudCamConfigEntry
     info: CloudCamInfo
+    # Set at set-up when the camera's firmware reports motion.
+    motion: CloudCamMotionCoordinator | None = None
     # Set by the firmware entity while it sees an update through: the camera
     # changing under us is then its business.
     installing: bool = False

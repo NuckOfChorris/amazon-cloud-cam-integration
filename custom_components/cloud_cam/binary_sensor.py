@@ -4,13 +4,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
+    BinarySensorEntity,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import API_WITH_STATUS_LIGHT
-from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
-from .entity import CloudCamEntity
+from .coordinator import (
+    CloudCamConfigEntry,
+    CloudCamCoordinator,
+    CloudCamMotionCoordinator,
+)
+from .entity import CloudCamEntity, CloudCamMotionEntity
 
 ATTR_VIEWERS = "viewers"
 
@@ -24,6 +31,30 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     if coordinator.info.api >= API_WITH_STATUS_LIGHT:
         async_add_entities([CloudCamStreamInUse(coordinator)])
+    if coordinator.motion is not None:
+        async_add_entities([CloudCamMotionSensor(coordinator, coordinator.motion)])
+
+
+class CloudCamMotionSensor(CloudCamMotionEntity, BinarySensorEntity):
+    """On while something moves in the camera's picture.
+
+    The camera decides; it holds "motion" for ten seconds after the last
+    movement. Unknown while the camera's detector is not running.
+    """
+
+    _attr_translation_key = "motion"
+    _attr_device_class = BinarySensorDeviceClass.MOTION
+
+    def __init__(
+        self, camera: CloudCamCoordinator, coordinator: CloudCamMotionCoordinator
+    ) -> None:
+        """Set up the sensor."""
+        super().__init__(camera, coordinator, "motion")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return whether the camera reports motion."""
+        return self.coordinator.data.motion
 
 
 class CloudCamStreamInUse(CloudCamEntity, BinarySensorEntity):

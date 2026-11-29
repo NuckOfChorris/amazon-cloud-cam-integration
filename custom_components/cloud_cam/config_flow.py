@@ -30,6 +30,9 @@ from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.selector import (
     FileSelector,
     FileSelectorConfig,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -37,6 +40,12 @@ from homeassistant.helpers.selector import (
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .api import (
+    WIFI_PASSWORD_MAX,
+    WIFI_PASSWORD_MIN,
+    WIFI_RESULT_REMOVED,
+    WIFI_RESULT_STORED,
+    WIFI_SSID_MAX_BYTES,
+    wpa2_key,
     CAMERA_ID_RE,
     CloudCamAlreadyClaimed,
     CloudCamAuthError,
@@ -56,6 +65,14 @@ from .firmware import (
     store,
 )
 from .const import (
+    API_WITH_UPDATE,
+    API_WITH_WIFI,
+    CONF_MOTION_INTERVAL,
+    DEFAULT_MOTION_INTERVAL,
+    MAX_MOTION_INTERVAL,
+    MIN_MOTION_INTERVAL,
+    WIFI_RESULT_INTERVAL,
+    WIFI_RESULT_TIMEOUT,
     CLAIM_PASSWORD_BYTES,
     CLAIM_SETTLE_INTERVAL,
     CLAIM_SETTLE_TIMEOUT,
@@ -93,8 +110,26 @@ CONNECTION_SCHEMA = probatio.Schema(
         **LOGIN_FIELDS,
     }
 )
-# The steps of the options dialog, in the order of its menu.
-OPTIONS_MENU = ["settings", "firmware"]
+# The steps of the options dialog, in the order of its menu, each with the
+# version of the camera's control service it needs.
+OPTIONS_MENU = {
+    "settings": 0,
+    "firmware": API_WITH_UPDATE,
+    "wifi": API_WITH_WIFI,
+    "wifi_remove": API_WITH_WIFI,
+}
+CONF_WIFI_SSID = "wifi_ssid"
+CONF_WIFI_PASSWORD = "wifi_password"
+WIFI_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(CONF_WIFI_SSID): TextSelector(),
+        probatio.Required(probatio.Secret(CONF_WIFI_PASSWORD)): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.PASSWORD)
+        ),
+    }
+)
+# What stands for "none" in a sentence of a dialog.
+NOTHING = "-"
 CONF_FIRMWARE_FILE = "firmware_file"
 FIRMWARE_SCHEMA = probatio.Schema(
     {
@@ -110,6 +145,12 @@ OPTIONS_SCHEMA = probatio.Schema(
         ): probatio.All(
             probatio.Coerce(int),
             probatio.Range(min=MIN_SCAN_INTERVAL, max=MAX_SCAN_INTERVAL),
+        ),
+        probatio.Required(
+            CONF_MOTION_INTERVAL, default=DEFAULT_MOTION_INTERVAL
+        ): probatio.All(
+            probatio.Coerce(int),
+            probatio.Range(min=MIN_MOTION_INTERVAL, max=MAX_MOTION_INTERVAL),
         ),
     }
 )
@@ -428,11 +469,128 @@ class CloudCamOptionsFlow(OptionsFlowWithReload):
     The entry reloads when the polling interval changes.
     """
 
+    def _client(self) -> CloudCamClient | None:
+        """Return the camera's client, or None while the entry is not set up."""
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        return None if coordinator is None else coordinator.client
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask what to do."""
-        return self.async_show_menu(step_id="init", menu_options=OPTIONS_MENU)
+        """Ask what to do: what the camera's firmware can do is on offer."""
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        api = 0 if coordinator is None else coordinator.info.api
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=[step for step, needs in OPTIONS_MENU.items() if api >= needs],
+        )
+
+    async def _async_wifi_result(self, client: CloudCamClient, seq: int) -> str | None:
+        """Wait for the camera to deal with a Wi-Fi request; return what it says."""
+        for _ in range(int(WIFI_RESULT_TIMEOUT / WIFI_RESULT_INTERVAL)):
+            await asyncio.sleep(WIFI_RESULT_INTERVAL)
+            wifi = await client.get_wifi()
+            if wifi.seq != seq:
+                return wifi.result
+        return None
+
+    async def async_step_wifi(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Give the camera another Wi-Fi network, beside those it has."""
+        client = self._client()
+        if client is None:
+            return self.async_abort(reason="not_loaded")
+        errors: dict[str, str] = {}
+        detail = NOTHING
+        try:
+            wifi = await client.get_wifi()
+            if user_input is not None:
+                ssid = user_input[CONF_WIFI_SSID]
+                password = user_input[CONF_WIFI_PASSWORD]
+                if not 0 < len(ssid.encode()) <= WIFI_SSID_MAX_BYTES:
+                    errors[CONF_WIFI_SSID] = "wifi_ssid_length"
+                elif not WIFI_PASSWORD_MIN <= len(password) <= WIFI_PASSWORD_MAX:
+                    errors[CONF_WIFI_PASSWORD] = "wifi_password_length"
+                else:
+                    key = await self.hass.async_add_executor_job(wpa2_key, ssid, password)
+                    await client.add_wifi(wifi.key, ssid, key, self.hass.config.country)
+                    result = await self._async_wifi_result(client, wifi.seq)
+                    if result == WIFI_RESULT_STORED:
+                        return self.async_abort(
+                            reason="wifi_stored", description_placeholders={"name": ssid}
+                        )
+                    errors["base"] = "wifi_refused"
+                    detail = result or NOTHING
+        except CloudCamError:
+            return self.async_abort(reason="cannot_connect")
+        return self.async_show_form(
+            step_id="wifi",
+            data_schema=self.add_suggested_values_to_schema(
+                WIFI_SCHEMA,
+                {CONF_WIFI_SSID: (user_input or {}).get(CONF_WIFI_SSID, "")},
+            ),
+            errors=errors,
+            description_placeholders={
+                "networks": ", ".join(wifi.networks) or NOTHING,
+                "max": str(wifi.max_networks),
+                "state": wifi.state,
+                "connected": (
+                    wifi.networks[wifi.current]
+                    if wifi.current is not None and wifi.current < len(wifi.networks)
+                    else NOTHING
+                ),
+                "detail": detail,
+            },
+        )
+
+    async def async_step_wifi_remove(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Have the camera forget one of its Wi-Fi networks."""
+        client = self._client()
+        if client is None:
+            return self.async_abort(reason="not_loaded")
+        errors: dict[str, str] = {}
+        detail = NOTHING
+        try:
+            wifi = await client.get_wifi()
+            if not wifi.networks:
+                return self.async_abort(reason="wifi_none")
+            if user_input is not None:
+                ssid = user_input[CONF_WIFI_SSID]
+                await client.remove_wifi(wifi.key, ssid)
+                result = await self._async_wifi_result(client, wifi.seq)
+                if result == WIFI_RESULT_REMOVED:
+                    return self.async_abort(
+                        reason="wifi_removed", description_placeholders={"name": ssid}
+                    )
+                errors["base"] = "wifi_refused"
+                detail = result or NOTHING
+        except CloudCamError:
+            return self.async_abort(reason="cannot_connect")
+        connected = (
+            wifi.networks[wifi.current]
+            if wifi.current is not None and wifi.current < len(wifi.networks)
+            else NOTHING
+        )
+        return self.async_show_form(
+            step_id="wifi_remove",
+            data_schema=probatio.Schema(
+                {
+                    probatio.Required(CONF_WIFI_SSID): SelectSelector(
+                        SelectSelectorConfig(
+                            options=[
+                                SelectOptionDict(value=name, label=name)
+                                for name in wifi.networks
+                            ]
+                        )
+                    )
+                }
+            ),
+            errors=errors,
+            description_placeholders={"connected": connected, "detail": detail},
+        )
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None

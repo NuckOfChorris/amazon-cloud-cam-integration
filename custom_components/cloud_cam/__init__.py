@@ -5,8 +5,12 @@ from __future__ import annotations
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_RTSP_PORT
-from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
+from .const import API_WITH_MOTION, CONF_RTSP_PORT
+from .coordinator import (
+    CloudCamConfigEntry,
+    CloudCamCoordinator,
+    CloudCamMotionCoordinator,
+)
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
@@ -29,6 +33,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: CloudCamConfigEntry) -> 
         hass.config_entries.async_update_entry(
             entry, data={**entry.data, CONF_RTSP_PORT: coordinator.info.rtsp_port}
         )
+
+    if coordinator.info.api >= API_WITH_MOTION:
+        coordinator.motion = CloudCamMotionCoordinator(hass, entry, coordinator.client)
+        # Not the "first refresh" that fails the set-up: a camera whose
+        # detector is not answering yet is still a camera.
+        await coordinator.motion.async_refresh()
 
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
