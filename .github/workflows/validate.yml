@@ -21,8 +21,8 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # Not in Home Assistant's brands repository: the integration shows
-          # the default icon until somebody adds one there.
+          # Not in Home Assistant's brands repository: the icon is in the
+          # integration's own brand folder (Home Assistant 2026.3 and later).
           ignore: brands
 
   tests:
