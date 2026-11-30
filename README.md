@@ -107,7 +107,10 @@ Through [HACS](https://hacs.xyz), as a custom repository:
 2. Add `https://github.com/NuckOfChorris/amazon-cloud-cam-integration` with the
    type **Integration**.
 3. Find **Cloud Cam** in HACS and download it.
-4. Restart Home Assistant.
+4. Restart Home Assistant. HACS does not ask for this after a first install,
+   and until it is done no camera is found by itself. If you forget, the
+   integration offers the restart when you add a camera by hand, and puts
+   a repair under **Settings > System > Repairs**.
 
 ## Setup
 

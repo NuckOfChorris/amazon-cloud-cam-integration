@@ -475,3 +475,22 @@ async def test_version_12_sound_advance() -> None:
     seen.clear()
     await client.set_sound_advance(120)
     assert seen == [("PUT", "/sound-advance", b"120")]
+
+
+def test_restart_wanted_only_when_discovery_lacks_our_service() -> None:
+    from types import SimpleNamespace
+
+    from homeassistant.components.zeroconf.const import DATA_DISCOVERY
+
+    from custom_components.cloud_cam.const import ZEROCONF_TYPE
+    from custom_components.cloud_cam.restart import discovery_ready
+
+    def hass_with(types):
+        return SimpleNamespace(data={DATA_DISCOVERY: SimpleNamespace(zeroconf_types=types)})
+
+    # Installed since the start: Home Assistant is not looking for cameras.
+    assert discovery_ready(hass_with({"_other._tcp.local.": []})) is False
+    assert discovery_ready(hass_with({ZEROCONF_TYPE: []})) is True
+    # Nothing to go by: nobody is asked to restart.
+    assert discovery_ready(SimpleNamespace(data={})) is None
+    assert discovery_ready(SimpleNamespace(data={DATA_DISCOVERY: object()})) is None

@@ -40,6 +40,7 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
+from .restart import async_check_restart, async_restart_home_assistant
 from .api import (
     format_zone,
     parse_zone,
@@ -205,6 +206,7 @@ class CloudCamConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     _discovered: dict[str, Any]
+    _restart_offered: bool = False
     _discovered_name: str
 
     @staticmethod
@@ -302,6 +304,12 @@ class CloudCamConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Add a camera by its address."""
         errors: dict[str, str] = {}
+        if user_input is None and not self._restart_offered:
+            self._restart_offered = True
+            if async_check_restart(self.hass):
+                # Installed since Home Assistant started: nothing is being
+                # discovered yet. Offer the restart before the address form.
+                return await self.async_step_restart_needed()
         if user_input is not None:
             info, errors = await self._async_probe(user_input)
             if info is not None:
@@ -325,6 +333,21 @@ class CloudCamConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
             errors=errors,
         )
+
+    async def async_step_restart_needed(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Offer a restart of Home Assistant, or going on by hand."""
+        return self.async_show_menu(
+            step_id="restart_needed", menu_options=["restart_now", "user"]
+        )
+
+    async def async_step_restart_now(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Restart Home Assistant; the cameras are discovered after it."""
+        await async_restart_home_assistant(self.hass)
+        return self.async_abort(reason="restarting")
 
     async def async_step_zeroconf(
         self, discovery_info: ZeroconfServiceInfo

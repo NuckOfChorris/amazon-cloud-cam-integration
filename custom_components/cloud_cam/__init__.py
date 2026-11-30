@@ -14,6 +14,7 @@ from .coordinator import (
     CloudCamCoordinator,
     CloudCamMotionCoordinator,
 )
+from .restart import async_check_restart
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
@@ -56,6 +57,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: CloudCamConfigEntry) -> 
         await coordinator.motion.async_refresh()
 
     entry.runtime_data = coordinator
+    # Installed since Home Assistant started? Then say that it wants a restart.
+    async_check_restart(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
 

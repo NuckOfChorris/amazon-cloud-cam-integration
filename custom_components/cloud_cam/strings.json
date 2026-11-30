@@ -65,6 +65,14 @@
       "reauth_claim": {
         "title": "Claim this Cloud Cam again",
         "description": "{name} was reset with its button and has no login. Press the button on the camera briefly, then press Submit within five minutes. Home Assistant gives it a new login."
+      },
+      "restart_needed": {
+        "title": "Restart Home Assistant first?",
+        "description": "Cloud Cam was installed after Home Assistant last started. Until Home Assistant has been restarted it does not find cameras by itself and does not follow a camera whose address changes.\n\nRestart now and the cameras on your network appear under **Discovered** afterwards. Or go on and enter a camera's address by hand; the restart can wait.",
+        "menu_options": {
+          "restart_now": "Restart Home Assistant now",
+          "user": "Enter a camera's address by hand"
+        }
       }
     },
     "error": {
@@ -80,7 +88,8 @@
       "already_configured": "This camera is already set up.",
       "invalid_discovery_info": "The announcement found on the network is not from a usable Cloud Cam.",
       "reauth_successful": "The new login was saved.",
-      "reconfigure_successful": "The new connection was saved."
+      "reconfigure_successful": "The new connection was saved.",
+      "restarting": "Home Assistant is restarting. Afterwards the cameras on your network appear under Discovered."
     }
   },
   "options": {
@@ -390,6 +399,19 @@
     },
     "unknown_tone": {
       "message": "The siren has no tone \"{tone}\". It has: {tones}."
+    }
+  },
+  "issues": {
+    "restart_required": {
+      "title": "Restart Home Assistant to finish installing Cloud Cam",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Restart Home Assistant to finish installing Cloud Cam",
+            "description": "Cloud Cam was installed after Home Assistant last started. Until a restart, cameras are not found by themselves, and a camera whose address changes is not followed.\n\nSubmit restarts Home Assistant now."
+          }
+        }
+      }
     }
   }
 }

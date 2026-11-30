@@ -6,6 +6,11 @@ import logging
 from typing import Final
 
 DOMAIN: Final = "cloud_cam"
+
+# The service a camera announces itself with; the same text is in manifest.json.
+ZEROCONF_TYPE: Final = "_cloudcam._tcp.local."
+# The repair that asks for a restart of Home Assistant after a first install.
+ISSUE_RESTART_REQUIRED: Final = "restart_required"
 LOGGER: Final = logging.getLogger(__package__)
 
 MANUFACTURER: Final = "Amazon"
