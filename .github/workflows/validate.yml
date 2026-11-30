@@ -11,7 +11,7 @@ jobs:
     name: Home Assistant's own checks (hassfest)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
@@ -29,9 +29,16 @@ jobs:
     name: Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
       - run: pip install "homeassistant>=2026.11.0" "PyNaCl>=1.5.0" pytest pytest-asyncio
+      # The homeassistant package does not bring what its own integrations
+      # need. Ours imports the ffmpeg one, so install what that one asks for,
+      # in the version this Home Assistant names.
+      - run: >-
+          pip install $(python -c "import json, pathlib, homeassistant;
+          print(' '.join(json.loads((pathlib.Path(homeassistant.__file__).parent
+          / 'components' / 'ffmpeg' / 'manifest.json').read_text())['requirements']))")
       - run: python -m pytest -q
