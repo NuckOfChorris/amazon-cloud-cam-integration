@@ -46,6 +46,9 @@ One device per camera, with these entities:
 | Temperature, Last restart | Sensor | Diagnostics: the camera's board temperature, and when it last started |
 | Signal strength, Wi-Fi network | Sensor | Diagnostics: the camera's Wi-Fi |
 | Free memory, RAM disk used | Sensor | Diagnostics, disabled until you enable them |
+| Second stream | Switch | On: the camera also serves a small copy of its picture (see The second stream below) |
+| Small stream | Camera | That small picture, with sound; unavailable while **Second stream** is off |
+| Second stream size, frame rate, bitrate | Select, Number | 640 x 360 or 1280 x 720; 1 to 15 frames a second; 100 to 2000 kbit/s |
 | Listen for baby cry, dog bark, glass break, smoke alarm, unusual sound | Switch | Which kinds of sound the camera listens for (see Sounds below). All off to begin with |
 | Baby cry, Dog bark, Glass break, Smoke alarm, Unusual sound | Binary sensor | On while the camera hears that kind of sound, and for ten seconds after; *Unknown* while it does not listen for it |
 | Problem | Binary sensor | Diagnostics: on when the camera is not well (see Looking after itself below) |
@@ -61,7 +64,8 @@ control service: Stream in use, Status light and Identify from 2, Firmware
 from 3, the two infrared entities from 4, the two Wi-Fi sensors from 5,
 Motion, Motion sensitivity and Motion level from 6, and everything from
 Privacy down in the table from 7; motion zones and stream-free still
-pictures need 8, recording 9, and the last five rows of the table 10. With older firmware they are simply not created; after a firmware update the integration sets the camera up again and
+pictures need 8, recording 9, the last five rows of the table 10, and the
+three rows about the second stream 11. With older firmware they are simply not created; after a firmware update the integration sets the camera up again and
 they appear.
 
 ### The front light
@@ -176,6 +180,45 @@ about ten seconds.
 The setting is stored on the camera, so it survives a restart of the camera
 and of Home Assistant. A firmware update is refused while it is on: the
 camera only keeps new firmware once it has seen it work, picture included.
+
+## The second stream
+
+The camera's own stream is 1920 x 1080 at 30 frames a second, which is more
+than a detector such as Frigate wants to decode all day, and more than a
+dashboard with several cameras needs. With **Second stream** on, the camera
+encodes the same view a second time, small, and serves it beside the first:
+
+- in Home Assistant as the **Small stream** camera entity;
+- for anything else at `rtsp://<user>:<password>@<camera>:8554/sub`, with the
+  camera's login. The full stream stays at `rtsp://...:8554/`.
+
+**Second stream size** (640 x 360 or 1280 x 720), **frame rate** (1 to 15,
+5 to begin with) and **bitrate** (100 to 2000 kbit/s, 300 to begin with) can
+be changed while it runs. It carries the same sound and has a key frame every
+two seconds. Up to 10 frames a second were seen to leave the full stream at
+its 30; at 30 both drop to about 24.
+
+Switching **Second stream** on or off restarts the camera's stream, about
+ten seconds without picture. Motion detection, clips and still pictures go on
+using the full stream.
+
+For Frigate, the two addresses go in as the `record` and the `detect` input
+of one camera:
+
+```yaml
+cameras:
+  hall:
+    ffmpeg:
+      inputs:
+        - path: rtsp://USER:PASSWORD@CAMERA:8554/
+          roles: [record]
+        - path: rtsp://USER:PASSWORD@CAMERA:8554/sub
+          roles: [detect]
+    detect:
+      width: 640
+      height: 360
+      fps: 5
+```
 
 ## Sounds
 

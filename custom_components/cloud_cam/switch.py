@@ -14,6 +14,7 @@ from .const import (
     API_WITH_CLIPS,
     API_WITH_INFRARED,
     API_WITH_PICTURE,
+    API_WITH_SECOND_STREAM,
     API_WITH_SOUNDS,
     API_WITH_STATUS_LIGHT,
 )
@@ -42,6 +43,8 @@ async def async_setup_entry(
         )
     if coordinator.info.api >= API_WITH_CLIPS:
         async_add_entities([CloudCamRecord(coordinator)])
+    if coordinator.info.api >= API_WITH_SECOND_STREAM:
+        async_add_entities([CloudCamSecondStream(coordinator)])
     if coordinator.info.api >= API_WITH_SOUNDS:
         async_add_entities(
             [
@@ -49,6 +52,40 @@ async def async_setup_entry(
                 CloudCamWatchdog(coordinator),
                 *(CloudCamListenFor(coordinator, kind) for kind in SOUND_KINDS),
             ]
+        )
+
+
+class CloudCamSecondStream(CloudCamEntity, SwitchEntity):
+    """Whether the camera serves a second, small stream beside its own.
+
+    For a detector or a dashboard that does not want the full picture: the
+    same view at 640 x 360 or 1280 x 720 and a few frames a second, as the
+    "Small stream" camera entity and at its own address. Switching it on
+    or off makes the camera's stream start again, about ten seconds.
+    """
+
+    _attr_translation_key = "second_stream"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: CloudCamCoordinator) -> None:
+        """Set up the switch."""
+        super().__init__(coordinator, "second_stream")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the camera's own setting."""
+        return self.coordinator.data.second_stream
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Serve the second stream."""
+        await self.coordinator.async_write(
+            self.coordinator.client.set_second_stream(True)
+        )
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Stop serving the second stream."""
+        await self.coordinator.async_write(
+            self.coordinator.client.set_second_stream(False)
         )
 
 

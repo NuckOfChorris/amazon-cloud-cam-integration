@@ -233,6 +233,13 @@
       },
       "record_space": {
         "name": "Recording space"
+      },
+      "second_frame_rate": {
+        "name": "Second stream frame rate",
+        "unit_of_measurement": "fps"
+      },
+      "second_bitrate": {
+        "name": "Second stream bitrate"
       }
     },
     "select": {
@@ -242,6 +249,13 @@
           "auto": "Automatic",
           "day": "Day",
           "night": "Night"
+        }
+      },
+      "second_size": {
+        "name": "Second stream size",
+        "state": {
+          "640x360": "640 x 360",
+          "1280x720": "1280 x 720"
         }
       }
     },
@@ -315,11 +329,19 @@
       },
       "sound_anomaly": {
         "name": "Listen for unusual sound"
+      },
+      "second_stream": {
+        "name": "Second stream"
       }
     },
     "update": {
       "firmware": {
         "name": "Firmware"
+      }
+    },
+    "camera": {
+      "second_stream": {
+        "name": "Small stream"
       }
     }
   },

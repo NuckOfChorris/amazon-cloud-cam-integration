@@ -104,6 +104,17 @@ PATH_RECORD: Final = "/record"
 PATH_RECORD_SPACE: Final = "/record-space"
 PATH_CLIPS: Final = "/clips"
 PATH_SSH: Final = "/ssh"
+PATH_SECOND_STREAM: Final = "/second-stream"
+PATH_SECOND_SIZE: Final = "/second-size"
+PATH_SECOND_FRAME_RATE: Final = "/second-frame-rate"
+PATH_SECOND_BITRATE: Final = "/second-bitrate"
+# The second stream's sizes, as the camera names them; its frames a second
+# and its bit rate in kbit/s, as the camera takes them.
+SECOND_SIZES: Final = ("640x360", "1280x720")
+SECOND_FRAME_RATE_MIN: Final = 1
+SECOND_FRAME_RATE_MAX: Final = 15
+SECOND_BITRATE_MIN: Final = 100
+SECOND_BITRATE_MAX: Final = 2000
 PATH_WATCHDOG: Final = "/watchdog"
 # The kinds of sound the camera can listen for, as it names them in its
 # answers; the setting of each is at /sound-<kind, with dashes>.
@@ -173,6 +184,9 @@ class CloudCamInfo:
     firmware: str
     rtsp_port: int
     api: int
+    # The path of the second, small stream on the same port; None with
+    # firmware that has none.
+    rtsp_second_path: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,6 +272,13 @@ class CloudCamStatus:
     watchdog: bool | None = None
     # The kinds of sound it listens for.
     sounds: frozenset[str] | None = None
+    # Not reported before api 11: None then.
+    # Whether the camera serves a second, small stream, its size (one of
+    # SECOND_SIZES), frames a second and bit rate in kbit/s.
+    second_stream: bool | None = None
+    second_size: str | None = None
+    second_frame_rate: int | None = None
+    second_bitrate: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -452,10 +473,15 @@ def _url_host(host: str) -> str:
     return f"[{host}]" if ":" in host else host
 
 
-def rtsp_url(host: str, port: int, username: str, password: str) -> str:
-    """Return the URL of the camera's stream, login included."""
+def rtsp_url(
+    host: str, port: int, username: str, password: str, path: str = "/"
+) -> str:
+    """Return the URL of the camera's stream, login included.
+
+    With a path: that of its second, small stream.
+    """
     login = f"{quote(username, safe='')}:{quote(password, safe='')}"
-    return f"rtsp://{login}@{_url_host(host)}:{port}/"
+    return f"rtsp://{login}@{_url_host(host)}:{port}/{path.lstrip('/')}"
 
 
 async def _claim_request(
@@ -628,6 +654,7 @@ class CloudCamClient:
                 firmware=str(data["firmware"]),
                 rtsp_port=int(data["rtsp_port"]),
                 api=int(data["api"]),
+                rtsp_second_path=_optional(data, "rtsp_second_path", str),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(f"Unexpected answer from {PATH_INFO}") from err
@@ -680,6 +707,10 @@ class CloudCamClient:
                 button_pressed=_optional(data, "button_pressed", bool),
                 watchdog=_optional(data, "watchdog", bool),
                 sounds=_sounds_enabled(data),
+                second_stream=_optional(data, "second_stream", bool),
+                second_size=_optional(data, "second_size", str),
+                second_frame_rate=_optional(data, "second_frame_rate", int),
+                second_bitrate=_optional(data, "second_bitrate", int),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(
@@ -780,6 +811,24 @@ class CloudCamClient:
     async def set_record_space(self, megabytes: int) -> None:
         """Set how many megabytes the camera's clips may take."""
         await self._put_text(PATH_RECORD_SPACE, str(megabytes))
+
+    async def set_second_stream(self, on: bool) -> None:
+        """Serve the second, small stream, or stop. The stream starts again."""
+        await self._put_text(PATH_SECOND_STREAM, "on" if on else "off")
+
+    async def set_second_size(self, size: str) -> None:
+        """Set the second stream's size: one of SECOND_SIZES."""
+        if size not in SECOND_SIZES:
+            raise CloudCamResponseError("Not a size of the second stream")
+        await self._put_text(PATH_SECOND_SIZE, size)
+
+    async def set_second_frame_rate(self, frames: int) -> None:
+        """Set the second stream's frames a second."""
+        await self._put_text(PATH_SECOND_FRAME_RATE, str(frames))
+
+    async def set_second_bitrate(self, bitrate: int) -> None:
+        """Set the second stream's target in kbit/s."""
+        await self._put_text(PATH_SECOND_BITRATE, str(bitrate))
 
     async def set_ssh(self, on: bool) -> None:
         """Switch maintenance access (the camera's SSH server) on or off."""

@@ -31,6 +31,10 @@ from .api import (
     MOTION_SENSITIVITY_MAX,
     RECORD_SPACE_MAX,
     RECORD_SPACE_MIN,
+    SECOND_BITRATE_MAX,
+    SECOND_BITRATE_MIN,
+    SECOND_FRAME_RATE_MAX,
+    SECOND_FRAME_RATE_MIN,
     SPEAKER_VOLUME_MAX,
     CloudCamClient,
     CloudCamStatus,
@@ -40,6 +44,7 @@ from .const import (
     API_WITH_INFRARED,
     API_WITH_MOTION,
     API_WITH_PICTURE,
+    API_WITH_SECOND_STREAM,
 )
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
@@ -157,6 +162,31 @@ NUMBERS: tuple[CloudCamNumberEntityDescription, ...] = (
         value_fn=lambda status: status.record_space,
         set_fn=CloudCamClient.set_record_space,
         min_api=API_WITH_CLIPS,
+    ),
+    CloudCamNumberEntityDescription(
+        key="second_frame_rate",
+        translation_key="second_frame_rate",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.SLIDER,
+        native_min_value=SECOND_FRAME_RATE_MIN,
+        native_max_value=SECOND_FRAME_RATE_MAX,
+        native_step=VOLUME_STEP,
+        value_fn=lambda status: status.second_frame_rate,
+        set_fn=CloudCamClient.set_second_frame_rate,
+        min_api=API_WITH_SECOND_STREAM,
+    ),
+    CloudCamNumberEntityDescription(
+        key="second_bitrate",
+        translation_key="second_bitrate",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.BOX,
+        native_min_value=SECOND_BITRATE_MIN,
+        native_max_value=SECOND_BITRATE_MAX,
+        native_step=VOLUME_STEP,
+        native_unit_of_measurement=UnitOfDataRate.KILOBITS_PER_SECOND,
+        value_fn=lambda status: status.second_bitrate,
+        set_fn=CloudCamClient.set_second_bitrate,
+        min_api=API_WITH_SECOND_STREAM,
     ),
 )
 

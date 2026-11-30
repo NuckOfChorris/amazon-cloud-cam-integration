@@ -19,7 +19,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import CloudCamError, rtsp_url
-from .const import API_WITH_PICTURE, API_WITH_ZONES, CONF_RTSP_PORT, LOGGER
+from .const import (
+    API_WITH_PICTURE,
+    API_WITH_SECOND_STREAM,
+    API_WITH_ZONES,
+    CONF_RTSP_PORT,
+    LOGGER,
+)
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
 
@@ -89,8 +95,54 @@ async def async_setup_entry(
     entry: CloudCamConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add the camera."""
-    async_add_entities([CloudCamCamera(entry.runtime_data)])
+    """Add the camera, and its second stream if the firmware can serve one."""
+    coordinator = entry.runtime_data
+    async_add_entities([CloudCamCamera(coordinator)])
+    if (
+        coordinator.info.api >= API_WITH_SECOND_STREAM
+        and coordinator.info.rtsp_second_path
+    ):
+        async_add_entities([CloudCamSecondCamera(coordinator)])
+
+
+class CloudCamSecondCamera(CloudCamEntity, Camera):
+    """The camera's second, small stream (H.264 picture, Opus sound).
+
+    The same view as the camera's own stream, at the size, frame rate and bit
+    rate set with the entities of the same name. Only there while "Second
+    stream" is on; its still pictures are taken from it.
+    """
+
+    _attr_translation_key = "second_stream"
+    _attr_supported_features = CameraEntityFeature.STREAM
+
+    def __init__(self, coordinator: CloudCamCoordinator) -> None:
+        """Set up the camera and its stream options."""
+        super().__init__(coordinator, "second_stream_camera")
+        Camera.__init__(self)
+        self.stream_options[CONF_RTSP_TRANSPORT] = RTSP_TRANSPORT
+
+    @property
+    def available(self) -> bool:
+        """Return whether the camera serves the second stream now."""
+        data = self.coordinator.data
+        return super().available and bool(data.second_stream) and not data.privacy
+
+    @property
+    def use_stream_for_stills(self) -> bool:
+        """Take still pictures from the stream: the camera keeps none of this one."""
+        return True
+
+    async def stream_source(self) -> str:
+        """Return the second stream's URL, login included."""
+        data = self.coordinator.config_entry.data
+        return rtsp_url(
+            data[CONF_HOST],
+            data[CONF_RTSP_PORT],
+            data[CONF_USERNAME],
+            data[CONF_PASSWORD],
+            self.coordinator.info.rtsp_second_path or "/",
+        )
 
 
 class CloudCamCamera(CloudCamEntity, Camera):

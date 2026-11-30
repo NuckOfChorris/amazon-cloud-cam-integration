@@ -399,3 +399,60 @@ async def test_older_firmware_and_a_silent_watchdog_leave_the_new_values_unknown
     health = await client.get_health()
     assert (health.slot, health.network, health.restarts_in_a_row) == (None, None, None)
     assert (await client.get_motion()).sounds is None
+
+
+async def test_version_11_the_second_stream() -> None:
+    seen: list = []
+    info = {
+        "id": "a0b1c2d3e4f5",
+        "name": "cloudcam-d3e4f5",
+        "model": "PB04JL",
+        "firmware": "bench27",
+        "rtsp_port": 8554,
+        "rtsp_second_path": "/sub",
+        "api": 11,
+    }
+    status = STATUS_10 | {
+        "second_stream": True,
+        "second_size": "1280x720",
+        "second_frame_rate": 10,
+        "second_bitrate": 800,
+    }
+    client = client_for(
+        answers(
+            {
+                ("GET", "/info"): httpx2.Response(200, json=info),
+                ("GET", "/status"): httpx2.Response(200, json=status),
+                ("PUT", "/second-stream"): httpx2.Response(200, text="on"),
+                ("PUT", "/second-size"): httpx2.Response(200, text="640x360"),
+                ("PUT", "/second-frame-rate"): httpx2.Response(200, text="5"),
+                ("PUT", "/second-bitrate"): httpx2.Response(200, text="300"),
+            },
+            seen,
+        )
+    )
+    assert (await client.get_info()).rtsp_second_path == "/sub"
+    read = await client.get_status()
+    assert (read.second_stream, read.second_size) == (True, "1280x720")
+    assert (read.second_frame_rate, read.second_bitrate) == (10, 800)
+    seen.clear()
+    await client.set_second_stream(True)
+    await client.set_second_size("640x360")
+    await client.set_second_frame_rate(5)
+    await client.set_second_bitrate(300)
+    assert seen == [
+        ("PUT", "/second-stream", b"on"),
+        ("PUT", "/second-size", b"640x360"),
+        ("PUT", "/second-frame-rate", b"5"),
+        ("PUT", "/second-bitrate", b"300"),
+    ]
+    with pytest.raises(CloudCamResponseError):
+        await client.set_second_size("1920x1080")
+    assert len(seen) == 4
+
+
+def test_the_second_streams_address() -> None:
+    assert rtsp_url("192.0.2.10", 8554, "user", "p@ss/word", "/sub") == (
+        "rtsp://user:p%40ss%2Fword@192.0.2.10:8554/sub"
+    )
+    assert rtsp_url("192.0.2.10", 8554, "user", "made-up").endswith(":8554/")

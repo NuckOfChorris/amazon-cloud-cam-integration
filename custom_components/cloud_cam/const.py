@@ -45,6 +45,9 @@ API_WITH_CLIPS: Final = 9
 # off (/ssh), the camera looks after itself (/watchdog, and more in /health),
 # and it can listen for kinds of sound (/sound-..., "sounds" in /motion).
 API_WITH_SOUNDS: Final = 10
+# From this version on the camera can serve a second, small stream beside
+# its own: /second-stream, /second-size, /second-frame-rate, /second-bitrate.
+API_WITH_SECOND_STREAM: Final = 11
 
 # Claiming: Home Assistant gives an unclaimed camera a login of its own making.
 CLAIM_USERNAME: Final = "hass"
