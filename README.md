@@ -8,6 +8,9 @@ has no local access. This integration talks only to the custom firmware's own
 services on your network: an RTSP stream and a small HTTP control service.
 **Without that firmware it does nothing.**
 
+The firmware, and how a camera is converted to it, is in
+[amazon-cloud-cam](https://github.com/NuckOfChorris/amazon-cloud-cam).
+
 Nothing leaves your network. The integration reads the camera's settings and
 shows them; it changes a setting only when you change an entity or call an
 action.
