@@ -25,12 +25,15 @@ SIGNATURE_BYTES: Final = 64
 MANIFEST_BYTES: Final = 256
 HEADER_BYTES: Final = len(MAGIC) + SIGNATURE_BYTES + MANIFEST_BYTES
 MANIFEST_NAME_KEY: Final = "name"
+# The release's number, in update files from 1.0 on.
+MANIFEST_VERSION_KEY: Final = "version"
 # The smallest update a camera takes (no image is under 1 MiB), and the
 # largest (12 MiB of image and the header's page).
 MIN_BYTES: Final = 1024 * 1024
 MAX_BYTES: Final = 12 * 1024 * 1024 + 4096
 # An image's name as the cameras report it under "firmware".
 NAME_RE: Final = re.compile(r"[A-Za-z0-9._-]{1,15}")
+VERSION_RE: Final = re.compile(r"[A-Za-z0-9.-]{1,20}")
 
 # Inside Home Assistant's configuration directory.
 FIRMWARE_DIR: Final = "cloud_cam"
@@ -49,8 +52,17 @@ class FirmwareFileError(Exception):
 class StoredFirmware:
     """The update file that is kept: what it calls itself and how big it is."""
 
+    # The image's name ("bench100"): what a camera compares and reports as
+    # "firmware".
     name: str
     size: int
+    # The release's number ("1.0"); None in files from before 1.0.
+    version: str | None = None
+
+    @property
+    def release(self) -> str:
+        """What to call this firmware in front of people."""
+        return self.version or self.name
 
 
 def firmware_path(hass: HomeAssistant) -> Path:
@@ -77,11 +89,16 @@ def _describe_header(header: bytes, size: int) -> StoredFirmware:
     if len(header) != HEADER_BYTES or not header.startswith(MAGIC):
         raise FirmwareFileError("not an update file")
     manifest = header[len(MAGIC) + SIGNATURE_BYTES :].split(b"\0", 1)[0]
+    name = version = None
     for line in manifest.decode("ascii", "replace").splitlines():
         key, _, value = line.partition("=")
-        if key == MANIFEST_NAME_KEY and NAME_RE.fullmatch(value):
-            return StoredFirmware(name=value, size=size)
-    raise FirmwareFileError("the update file does not name its image")
+        if key == MANIFEST_NAME_KEY and name is None and NAME_RE.fullmatch(value):
+            name = value
+        elif key == MANIFEST_VERSION_KEY and VERSION_RE.fullmatch(value):
+            version = value
+    if name is None:
+        raise FirmwareFileError("the update file does not name its image")
+    return StoredFirmware(name=name, size=size, version=version)
 
 
 def read_stored(path: Path) -> StoredFirmware | None:

@@ -31,7 +31,7 @@ One device per camera, with these entities:
 | Identify | Button | Flashes the front light for ten seconds |
 | Fixed infrared brightness | Switch | Off: the camera sets the brightness of its infrared LEDs itself at night. On: they are held at the level below |
 | Infrared brightness | Number | 0 to 100 %, used while the switch above is on; 0 keeps the LEDs off (useful behind glass) |
-| Firmware | Update | The firmware the camera runs; installs an update file you have uploaded (see below) |
+| Firmware | Update | The firmware the camera runs, by its release number (1.0 and later; older firmware shows its image's name, such as `bench28`); installs an update file you have uploaded (see below) |
 | Motion | Binary sensor | On while something moves in the picture; the camera decides, and holds it for ten seconds after the last movement |
 | Motion sensitivity | Number | 0 to 100: 0 switches the detector off, 33 is low, 66 medium, 100 high |
 | Motion level | Sensor | How much moves, 0 to about 250, as the camera's detector measures it |

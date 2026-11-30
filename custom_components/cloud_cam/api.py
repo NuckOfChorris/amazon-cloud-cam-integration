@@ -191,6 +191,14 @@ class CloudCamInfo:
     # The path of the second, small stream on the same port; None with
     # firmware that has none.
     rtsp_second_path: str | None = None
+    # The release's number ("1.0"). None with firmware from before 1.0, which
+    # only has its image's name ("bench28").
+    version: str | None = None
+
+    @property
+    def release(self) -> str:
+        """What to call this firmware in front of people."""
+        return self.version or self.firmware
 
 
 @dataclass(frozen=True, slots=True)
@@ -663,6 +671,8 @@ class CloudCamClient:
                 rtsp_port=int(data["rtsp_port"]),
                 api=int(data["api"]),
                 rtsp_second_path=_optional(data, "rtsp_second_path", str),
+                # (an empty text is what a camera says that has no number)
+                version=_optional(data, "version", str) or None,
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(f"Unexpected answer from {PATH_INFO}") from err

@@ -33,7 +33,7 @@ def _device_info(coordinator: CloudCamCoordinator) -> DeviceInfo:
         model=MODEL,
         model_id=info.model,
         name=coordinator.config_entry.title,
-        sw_version=info.firmware,
+        sw_version=info.release,
     )
 
 

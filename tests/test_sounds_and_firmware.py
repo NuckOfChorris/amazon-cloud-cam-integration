@@ -52,6 +52,16 @@ def _update_file(name: bytes, size: int = firmware.MIN_BYTES, magic: bytes = fir
 def test_an_update_file_says_what_it_is() -> None:
     stored = firmware.describe_bytes(_update_file(b"bench25"))
     assert (stored.name, stored.size) == ("bench25", firmware.MIN_BYTES)
+    # from before 1.0: no number, called by its image's name
+    assert (stored.version, stored.release) == (None, "bench25")
+
+
+def test_an_update_file_from_1_0_on_says_its_number() -> None:
+    stored = firmware.describe_bytes(_update_file(b"bench100\nversion=1.0"))
+    assert (stored.name, stored.version, stored.release) == ("bench100", "1.0", "1.0")
+    # a number that is not plain text is left out, the file is still an update file
+    stored = firmware.describe_bytes(_update_file(b"bench100\nversion=1.0 <b>"))
+    assert (stored.name, stored.version, stored.release) == ("bench100", None, "bench100")
 
 
 @pytest.mark.parametrize(

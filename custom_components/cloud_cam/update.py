@@ -137,15 +137,15 @@ class CloudCamFirmwareUpdate(CloudCamEntity, UpdateEntity):
 
     @property
     def installed_version(self) -> str:
-        """Return the image the camera runs."""
-        return self.coordinator.info.firmware
+        """Return the firmware the camera runs: its number, or its image's name before 1.0."""
+        return self.coordinator.info.release
 
     @property
     def latest_version(self) -> str:
         """Return the kept update file's image, or what is running."""
-        if self._stored is None:
+        if self._stored is None or self._stored.name == self.coordinator.info.firmware:
             return self.installed_version
-        return self._stored.name
+        return self._stored.release
 
     def version_is_newer(self, latest_version: str, installed_version: str) -> bool:
         """Offer the kept file whenever it is another image than the running one.
@@ -158,11 +158,11 @@ class CloudCamFirmwareUpdate(CloudCamEntity, UpdateEntity):
     @property
     def release_summary(self) -> str | None:
         """Say what would be installed."""
-        if self._stored is None or self._stored.name == self.installed_version:
+        if self._stored is None or self._stored.name == self.coordinator.info.firmware:
             return None
         megabytes = self._stored.size / BYTES_PER_MEGABYTE
         return (
-            f"Update file {self._stored.name} ({megabytes:.1f} MB), uploaded in "
+            f"Update file {self._stored.release} ({megabytes:.1f} MB), uploaded in "
             "the integration's options. The camera checks its signature, "
             "restarts, and returns to the present firmware by itself if the "
             "new one does not work."
@@ -317,7 +317,10 @@ class CloudCamFirmwareUpdate(CloudCamEntity, UpdateEntity):
                 raise HomeAssistantError(
                     translation_domain=DOMAIN,
                     translation_key="update_went_back",
-                    translation_placeholders={"name": name, "firmware": info.firmware},
+                    translation_placeholders={
+                        "name": self._stored.release if self._stored else name,
+                        "firmware": info.release,
+                    },
                 )
             if state.last_result == UPDATE_RESULT_INSTALLED and info.firmware == name:
                 return

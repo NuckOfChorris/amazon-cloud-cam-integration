@@ -494,3 +494,25 @@ def test_restart_wanted_only_when_discovery_lacks_our_service() -> None:
     # Nothing to go by: nobody is asked to restart.
     assert discovery_ready(SimpleNamespace(data={})) is None
     assert discovery_ready(SimpleNamespace(data={DATA_DISCOVERY: object()})) is None
+
+
+async def test_version_13_the_release_number() -> None:
+    info = {
+        "id": "a0b1c2d3e4f5",
+        "name": "cloudcam-d3e4f5",
+        "model": "PB04JL",
+        "firmware": "bench100",
+        "version": "1.0",
+        "rtsp_port": 8554,
+        "rtsp_second_path": "/sub",
+        "api": 13,
+    }
+    client = client_for(answers({("GET", "/info"): httpx2.Response(200, json=info)}))
+    got = await client.get_info()
+    assert (got.firmware, got.version, got.release) == ("bench100", "1.0", "1.0")
+    # before 1.0 there is no number, or an empty one: the image's name stands in
+    for older in ({"version": ""}, {}):
+        answer = {k: v for k, v in info.items() if k != "version"} | older | {"firmware": "bench28"}
+        client = client_for(answers({("GET", "/info"): httpx2.Response(200, json=answer)}))
+        got = await client.get_info()
+        assert (got.version, got.release) == (None, "bench28")

@@ -781,7 +781,7 @@ class CloudCamOptionsFlow(OptionsFlowWithReload):
                 async_dispatcher_send(self.hass, SIGNAL_FIRMWARE_STORED)
                 return self.async_abort(
                     reason="firmware_stored",
-                    description_placeholders={"name": stored.name},
+                    description_placeholders={"name": stored.release},
                 )
         return self.async_show_form(
             step_id="firmware", data_schema=FIRMWARE_SCHEMA, errors=errors
