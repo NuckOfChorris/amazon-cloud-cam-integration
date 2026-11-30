@@ -46,6 +46,7 @@ One device per camera, with these entities:
 | Temperature, Last restart | Sensor | Diagnostics: the camera's board temperature, and when it last started |
 | Signal strength, Wi-Fi network | Sensor | Diagnostics: the camera's Wi-Fi |
 | Free memory, RAM disk used | Sensor | Diagnostics, disabled until you enable them |
+| Sound advance | Number | Milliseconds by which the camera marks the stream's sound earlier, 0 to 500; 90 to begin with. Raise it if sound comes after the picture, lower it if it comes before |
 | Second stream | Switch | On: the camera also serves a small copy of its picture (see The second stream below) |
 | Small stream | Camera | That small picture, with sound; unavailable while **Second stream** is off |
 | Second stream size, frame rate, bitrate | Select, Number | 640 x 360 or 1280 x 720; 1 to 15 frames a second; 100 to 2000 kbit/s |
@@ -65,7 +66,7 @@ from 3, the two infrared entities from 4, the two Wi-Fi sensors from 5,
 Motion, Motion sensitivity and Motion level from 6, and everything from
 Privacy down in the table from 7; motion zones and stream-free still
 pictures need 8, recording 9, the last five rows of the table 10, and the
-three rows about the second stream 11. With older firmware they are simply not created; after a firmware update the integration sets the camera up again and
+three rows about the second stream 11, **Sound advance** 12. With older firmware they are simply not created; after a firmware update the integration sets the camera up again and
 they appear.
 
 ### The front light

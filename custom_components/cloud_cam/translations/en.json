@@ -240,6 +240,9 @@
       },
       "second_bitrate": {
         "name": "Second stream bitrate"
+      },
+      "sound_advance": {
+        "name": "Sound advance"
       }
     },
     "select": {

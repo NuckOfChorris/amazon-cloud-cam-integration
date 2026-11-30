@@ -15,6 +15,7 @@ from homeassistant.const import (
     EntityCategory,
     UnitOfDataRate,
     UnitOfInformation,
+    UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -35,6 +36,8 @@ from .api import (
     SECOND_BITRATE_MIN,
     SECOND_FRAME_RATE_MAX,
     SECOND_FRAME_RATE_MIN,
+    SOUND_ADVANCE_MAX,
+    SOUND_ADVANCE_MIN,
     SPEAKER_VOLUME_MAX,
     CloudCamClient,
     CloudCamStatus,
@@ -45,6 +48,7 @@ from .const import (
     API_WITH_MOTION,
     API_WITH_PICTURE,
     API_WITH_SECOND_STREAM,
+    API_WITH_SOUND_ADVANCE,
 )
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
@@ -187,6 +191,19 @@ NUMBERS: tuple[CloudCamNumberEntityDescription, ...] = (
         value_fn=lambda status: status.second_bitrate,
         set_fn=CloudCamClient.set_second_bitrate,
         min_api=API_WITH_SECOND_STREAM,
+    ),
+    CloudCamNumberEntityDescription(
+        key="sound_advance",
+        translation_key="sound_advance",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.BOX,
+        native_min_value=SOUND_ADVANCE_MIN,
+        native_max_value=SOUND_ADVANCE_MAX,
+        native_step=VOLUME_STEP,
+        native_unit_of_measurement=UnitOfTime.MILLISECONDS,
+        value_fn=lambda status: status.sound_advance,
+        set_fn=CloudCamClient.set_sound_advance,
+        min_api=API_WITH_SOUND_ADVANCE,
     ),
 )
 

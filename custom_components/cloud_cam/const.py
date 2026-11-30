@@ -48,6 +48,9 @@ API_WITH_SOUNDS: Final = 10
 # From this version on the camera can serve a second, small stream beside
 # its own: /second-stream, /second-size, /second-frame-rate, /second-bitrate.
 API_WITH_SECOND_STREAM: Final = 11
+# From this version on the stream's sound can be marked earlier against the
+# picture: /sound-advance.
+API_WITH_SOUND_ADVANCE: Final = 12
 
 # Claiming: Home Assistant gives an unclaimed camera a login of its own making.
 CLAIM_USERNAME: Final = "hass"

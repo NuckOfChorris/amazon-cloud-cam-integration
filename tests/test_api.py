@@ -456,3 +456,22 @@ def test_the_second_streams_address() -> None:
         "rtsp://user:p%40ss%2Fword@192.0.2.10:8554/sub"
     )
     assert rtsp_url("192.0.2.10", 8554, "user", "made-up").endswith(":8554/")
+
+
+async def test_version_12_sound_advance() -> None:
+    seen: list = []
+    client = client_for(
+        answers(
+            {
+                ("GET", "/status"): httpx2.Response(
+                    200, json=STATUS_10 | {"sound_advance": 90}
+                ),
+                ("PUT", "/sound-advance"): httpx2.Response(200, text="120"),
+            },
+            seen,
+        )
+    )
+    assert (await client.get_status()).sound_advance == 90
+    seen.clear()
+    await client.set_sound_advance(120)
+    assert seen == [("PUT", "/sound-advance", b"120")]

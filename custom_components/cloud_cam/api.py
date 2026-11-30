@@ -104,6 +104,10 @@ PATH_RECORD: Final = "/record"
 PATH_RECORD_SPACE: Final = "/record-space"
 PATH_CLIPS: Final = "/clips"
 PATH_SSH: Final = "/ssh"
+PATH_SOUND_ADVANCE: Final = "/sound-advance"
+# Milliseconds by which the camera marks the stream's sound earlier.
+SOUND_ADVANCE_MIN: Final = 0
+SOUND_ADVANCE_MAX: Final = 500
 PATH_SECOND_STREAM: Final = "/second-stream"
 PATH_SECOND_SIZE: Final = "/second-size"
 PATH_SECOND_FRAME_RATE: Final = "/second-frame-rate"
@@ -279,6 +283,10 @@ class CloudCamStatus:
     second_size: str | None = None
     second_frame_rate: int | None = None
     second_bitrate: int | None = None
+    # Not reported before api 12: None then.
+    # Milliseconds by which the stream's sound is marked earlier than the
+    # camera's video chip marks it.
+    sound_advance: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -711,6 +719,7 @@ class CloudCamClient:
                 second_size=_optional(data, "second_size", str),
                 second_frame_rate=_optional(data, "second_frame_rate", int),
                 second_bitrate=_optional(data, "second_bitrate", int),
+                sound_advance=_optional(data, "sound_advance", int),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(
@@ -811,6 +820,10 @@ class CloudCamClient:
     async def set_record_space(self, megabytes: int) -> None:
         """Set how many megabytes the camera's clips may take."""
         await self._put_text(PATH_RECORD_SPACE, str(megabytes))
+
+    async def set_sound_advance(self, milliseconds: int) -> None:
+        """Set how much earlier the stream's sound is marked against the picture."""
+        await self._put_text(PATH_SOUND_ADVANCE, str(milliseconds))
 
     async def set_second_stream(self, on: bool) -> None:
         """Serve the second, small stream, or stop. The stream starts again."""
