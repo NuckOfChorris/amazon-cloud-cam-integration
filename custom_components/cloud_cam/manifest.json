@@ -15,14 +15,14 @@
     "http",
     "stream"
   ],
-  "documentation": "https://github.com/NuckOfChorris/ha-cloud-cam-integration",
+  "documentation": "https://github.com/NuckOfChorris/amazon-cloud-cam-integration",
   "integration_type": "device",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/NuckOfChorris/ha-cloud-cam-integration/issues",
+  "issue_tracker": "https://github.com/NuckOfChorris/amazon-cloud-cam-integration/issues",
   "requirements": [
     "PyNaCl>=1.5.0"
   ],
-  "version": "0.11.0",
+  "version": "0.11.1",
   "zeroconf": [
     "_cloudcam._tcp.local."
   ]

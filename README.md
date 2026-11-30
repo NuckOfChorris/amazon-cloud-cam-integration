@@ -1,4 +1,4 @@
-# Cloud Cam for Home Assistant
+# Amazon Cloud Cam integration for Home Assistant
 
 A local Home Assistant integration for an Amazon Cloud Cam (model PB04JL) that
 runs custom local firmware.
@@ -9,7 +9,7 @@ services on your network: an RTSP stream and a small HTTP control service.
 **Without that firmware it does nothing.**
 
 The firmware, and how a camera is converted to it, is in
-[amazon-cloud-cam](https://github.com/NuckOfChorris/amazon-cloud-cam).
+[amazon-cloud-cam-firmware](https://github.com/NuckOfChorris/amazon-cloud-cam-firmware).
 
 Nothing leaves your network. The integration reads the camera's settings and
 shows them; it changes a setting only when you change an entity or call an
@@ -104,7 +104,7 @@ lag by the polling interval.
 Through [HACS](https://hacs.xyz), as a custom repository:
 
 1. In HACS, open the menu and choose **Custom repositories**.
-2. Add `https://github.com/NuckOfChorris/ha-cloud-cam-integration` with the
+2. Add `https://github.com/NuckOfChorris/amazon-cloud-cam-integration` with the
    type **Integration**.
 3. Find **Cloud Cam** in HACS and download it.
 4. Restart Home Assistant.
@@ -444,6 +444,11 @@ and old), what it sends for a change, the built-in sounds, the update file's
 header. Run them with `python -m pytest`. The workflow in `.github/` runs
 them on every push, together with Home Assistant's own checks (hassfest) and
 the HACS check.
+
+## Support
+
+This is free and stays free. If it was useful to you, you can
+[buy me a coffee](https://buymeacoffee.com/webbthings).
 
 ## Not affiliated with Amazon
 
