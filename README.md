@@ -46,6 +46,13 @@ One device per camera, with these entities:
 | Temperature, Last restart | Sensor | Diagnostics: the camera's board temperature, and when it last started |
 | Signal strength, Wi-Fi network | Sensor | Diagnostics: the camera's Wi-Fi |
 | Free memory, RAM disk used | Sensor | Diagnostics, disabled until you enable them |
+| Listen for baby cry, dog bark, glass break, smoke alarm, unusual sound | Switch | Which kinds of sound the camera listens for (see Sounds below). All off to begin with |
+| Baby cry, Dog bark, Glass break, Smoke alarm, Unusual sound | Binary sensor | On while the camera hears that kind of sound, and for ten seconds after; *Unknown* while it does not listen for it |
+| Problem | Binary sensor | Diagnostics: on when the camera is not well (see Looking after itself below) |
+| Self-recovery | Switch | Whether the camera restarts what stays away: Wi-Fi, its control service, itself |
+| Maintenance access (SSH) | Switch | Whether the camera's SSH server runs (see below) |
+| Stream starts | Sensor | Diagnostics: how often the camera's stream has started since the camera did |
+| Firmware slot, Last self-recovery action | Sensor | Diagnostics, disabled until you enable them |
 
 Entity IDs follow the name you give the device.
 
@@ -54,7 +61,7 @@ control service: Stream in use, Status light and Identify from 2, Firmware
 from 3, the two infrared entities from 4, the two Wi-Fi sensors from 5,
 Motion, Motion sensitivity and Motion level from 6, and everything from
 Privacy down in the table from 7; motion zones and stream-free still
-pictures need 8, recording 9. With older firmware they are simply not created; after a firmware update the integration sets the camera up again and
+pictures need 8, recording 9, and the last five rows of the table 10. With older firmware they are simply not created; after a firmware update the integration sets the camera up again and
 they appear.
 
 ### The front light
@@ -68,6 +75,7 @@ they appear.
 | Blue, flashing | Starting |
 | Blue and green, slow pulse | No login yet: waiting to be claimed |
 | White, flashing, while the button is held | Keep holding to ten seconds for a reset |
+| White, flashing, three seconds | The button was pressed three times: maintenance access is on for an hour |
 | Steady red | Privacy: picture and microphone are off |
 | Any steady colour | The **Front light** entity is on. It takes the place of "stream in use"; faults, privacy and identify still show |
 
@@ -169,6 +177,77 @@ The setting is stored on the camera, so it survives a restart of the camera
 and of Home Assistant. A firmware update is refused while it is on: the
 camera only keeps new firmware once it has seen it work, picture included.
 
+## Sounds
+
+The camera can listen for five kinds of sound with a detector that is part
+of its original software: **baby cry**, **dog bark**, **glass break**,
+**smoke alarm**, and **unusual sound** (anything out of the ordinary for the
+room). Switch on the ones you want with the **Listen for ...** switches; the
+binary sensor of the same name is then on while the camera hears that sound
+and for ten seconds after it, and its attribute `count` says how often it has
+begun since the camera's stream started.
+
+- All five are off to begin with, and the detector then does not run at all.
+- **Every change of one of the switches restarts the camera's stream**, which
+  costs about ten seconds of picture. The detector cannot be told a new
+  choice while it runs.
+- Listening costs the camera some of its processor: about a sixth more for
+  two kinds, about double for all five.
+- The sounds are read with the motion state, every two seconds unless you
+  changed **Motion polling interval**.
+- The detector does not hear what the camera's own speaker plays.
+
+```yaml
+automation:
+  - alias: "Smoke alarm heard in the hall"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.hall_camera_smoke_alarm
+        to: "on"
+    actions:
+      - action: notify.notify
+        data:
+          message: "The hall camera hears a smoke alarm."
+```
+
+## Looking after itself
+
+From version 10 of its control service a camera restarts what stays away,
+with no help from Home Assistant:
+
+| What stays away | First | Then |
+| --- | --- | --- |
+| A network address | after 5 minutes: Wi-Fi is started again | after 15 minutes: the camera restarts |
+| An answer from its control service | after 10 minutes: the service is started again | after 20 minutes: the camera restarts |
+| The picture (with Privacy off) | | after 15 minutes: the camera restarts |
+
+Each restart in a row doubles the wait before the next (15, 30, 60, 120
+minutes, then every 4 hours), so a router that is switched off does not make
+the camera restart all day. Ten quiet minutes set that back. **Self-recovery**
+off stops all of it, for looking at a camera in trouble.
+
+**Problem** is on when the camera reports no picture or no network address,
+when it has restarted itself and not yet had ten quiet minutes, when its
+board is as hot as **Problem: temperature from**, or when its RAM disk is as
+full as **Problem: RAM disk used from** (both under **Configure >
+Settings**; 75 degrees and 80 per cent unless you change them). Its attribute
+`reasons` lists which, and `last_action` is the last thing the camera did
+about it, in its own words.
+
+## Maintenance access
+
+The camera has an SSH server for its administrator. It takes one key and no
+password, and that key gives complete control of the camera, past everything
+else that protects it. **Maintenance access (SSH)** switches the server off:
+it then does not run, and open sessions are ended.
+
+With it off there is still a way in for somebody who is at the camera: **three
+brief presses of its button within three seconds** switch the server on for
+one hour (the light flashes white for three seconds, and the switch's
+attribute `on_by_button` is true meanwhile).
+
+A reset by the button puts the setting back to what the firmware starts with.
+
 ## Talking through the camera
 
 The camera's stream has a channel back to its speaker, and Home Assistant
@@ -237,6 +316,11 @@ an error that says so. A refused file ends with the camera's reason.
 
 Uploading a file with an older firmware works the same way: the update entity
 offers whatever was uploaded last if it differs from what the camera runs.
+From version 10 of its control service the camera **refuses firmware older
+than the one it runs**, so that an old file with a known fault cannot be put
+back by somebody who has the login. To go back all the same, press the
+camera's button once and install within five minutes; the install's error
+says so when it is refused.
 
 ## Wi-Fi
 

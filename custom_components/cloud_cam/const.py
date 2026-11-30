@@ -15,6 +15,8 @@ CONF_RTSP_PORT: Final = "rtsp_port"
 CONF_MOTION_INTERVAL: Final = "motion_interval"
 CONF_SET_CLOCK: Final = "set_clock"
 CONF_SIREN_DURATION: Final = "siren_duration"
+CONF_PROBLEM_TEMPERATURE: Final = "problem_temperature"
+CONF_PROBLEM_TMP_USED: Final = "problem_tmp_used"
 
 # From this version of the camera's control service on, /status reports the
 # viewers and the status light, and /status-light and /identify exist.
@@ -39,6 +41,10 @@ API_WITH_ZONES: Final = 8
 # From this version on the camera can keep clips of motion on its own
 # storage: /record, /record-space, /clips.
 API_WITH_CLIPS: Final = 9
+# From this version on: maintenance access (the SSH server) can be switched
+# off (/ssh), the camera looks after itself (/watchdog, and more in /health),
+# and it can listen for kinds of sound (/sound-..., "sounds" in /motion).
+API_WITH_SOUNDS: Final = 10
 
 # Claiming: Home Assistant gives an unclaimed camera a login of its own making.
 CLAIM_USERNAME: Final = "hass"
@@ -85,6 +91,15 @@ CLOCK_TOLERANCE: Final = 5
 DEFAULT_SIREN_DURATION: Final = 30
 MIN_SIREN_DURATION: Final = 1
 MAX_SIREN_DURATION: Final = 240
+
+# The "Problem" sensor: from this temperature of the camera's board (degrees
+# Celsius) and from this much of its RAM disk in use (per cent) it is on.
+DEFAULT_PROBLEM_TEMPERATURE: Final = 75
+MIN_PROBLEM_TEMPERATURE: Final = 40
+MAX_PROBLEM_TEMPERATURE: Final = 100
+DEFAULT_PROBLEM_TMP_USED: Final = 80
+MIN_PROBLEM_TMP_USED: Final = 10
+MAX_PROBLEM_TMP_USED: Final = 100
 
 # Storing or removing a Wi-Fi network: seconds between two looks at the
 # camera's answer, and how long to wait for it.

@@ -101,13 +101,17 @@
           "scan_interval": "Polling interval (seconds)",
           "motion_interval": "Motion polling interval (seconds)",
           "siren_duration": "Siren duration (seconds)",
-          "set_clock": "Keep the camera's clock right"
+          "set_clock": "Keep the camera's clock right",
+          "problem_temperature": "Problem: temperature from (°C)",
+          "problem_tmp_used": "Problem: RAM disk used from (%)"
         },
         "data_description": {
           "scan_interval": "How often the camera's values are read, from 5 to 300 seconds.",
           "motion_interval": "How often the camera is asked whether something moves, from 1 to 9 seconds. The camera holds motion for ten seconds, so nothing is missed.",
           "siren_duration": "How long the siren sounds when it is switched on without a duration, from 1 to 240 seconds.",
-          "set_clock": "The camera has no clock that keeps time across a restart. With this on, Home Assistant sets it whenever it is more than five seconds out."
+          "set_clock": "The camera has no clock that keeps time across a restart. With this on, Home Assistant sets it whenever it is more than five seconds out.",
+          "problem_temperature": "The \"Problem\" sensor is on when the board of the camera is this hot or hotter, from 40 to 100 degrees. An open board on a bench runs at about 55.",
+          "problem_tmp_used": "The \"Problem\" sensor is on when this much of the RAM disk of the camera is in use, from 10 to 100 per cent. Normally it is a few per cent."
         }
       },
       "firmware": {
@@ -173,6 +177,24 @@
       },
       "night": {
         "name": "Night vision active"
+      },
+      "problem": {
+        "name": "Problem"
+      },
+      "heard_baby_cry": {
+        "name": "Baby cry"
+      },
+      "heard_dog_bark": {
+        "name": "Dog bark"
+      },
+      "heard_glass_break": {
+        "name": "Glass break"
+      },
+      "heard_smoke_alarm": {
+        "name": "Smoke alarm"
+      },
+      "heard_anomaly": {
+        "name": "Unusual sound"
       }
     },
     "light": {
@@ -238,6 +260,15 @@
       },
       "wifi_network": {
         "name": "Wi-Fi network"
+      },
+      "stream_starts": {
+        "name": "Stream starts"
+      },
+      "firmware_slot": {
+        "name": "Firmware slot"
+      },
+      "watchdog_last": {
+        "name": "Last self-recovery action"
       }
     },
     "siren": {
@@ -263,6 +294,27 @@
       },
       "record": {
         "name": "Record motion"
+      },
+      "ssh": {
+        "name": "Maintenance access (SSH)"
+      },
+      "watchdog": {
+        "name": "Self-recovery"
+      },
+      "sound_baby_cry": {
+        "name": "Listen for baby cry"
+      },
+      "sound_dog_bark": {
+        "name": "Listen for dog bark"
+      },
+      "sound_glass_break": {
+        "name": "Listen for glass break"
+      },
+      "sound_smoke_alarm": {
+        "name": "Listen for smoke alarm"
+      },
+      "sound_anomaly": {
+        "name": "Listen for unusual sound"
       }
     },
     "update": {

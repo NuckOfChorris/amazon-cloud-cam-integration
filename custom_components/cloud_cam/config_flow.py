@@ -74,14 +74,22 @@ from .const import (
     API_WITH_WIFI,
     API_WITH_ZONES,
     CONF_MOTION_INTERVAL,
+    CONF_PROBLEM_TEMPERATURE,
+    CONF_PROBLEM_TMP_USED,
     CONF_SET_CLOCK,
     CONF_SIREN_DURATION,
     DEFAULT_MOTION_INTERVAL,
+    DEFAULT_PROBLEM_TEMPERATURE,
+    DEFAULT_PROBLEM_TMP_USED,
     DEFAULT_SET_CLOCK,
     DEFAULT_SIREN_DURATION,
     MAX_MOTION_INTERVAL,
+    MAX_PROBLEM_TEMPERATURE,
+    MAX_PROBLEM_TMP_USED,
     MAX_SIREN_DURATION,
     MIN_MOTION_INTERVAL,
+    MIN_PROBLEM_TEMPERATURE,
+    MIN_PROBLEM_TMP_USED,
     MIN_SIREN_DURATION,
     WIFI_RESULT_INTERVAL,
     WIFI_RESULT_TIMEOUT,
@@ -175,6 +183,18 @@ OPTIONS_SCHEMA = probatio.Schema(
             probatio.Range(min=MIN_SIREN_DURATION, max=MAX_SIREN_DURATION),
         ),
         probatio.Required(CONF_SET_CLOCK, default=DEFAULT_SET_CLOCK): bool,
+        probatio.Required(
+            CONF_PROBLEM_TEMPERATURE, default=DEFAULT_PROBLEM_TEMPERATURE
+        ): probatio.All(
+            probatio.Coerce(int),
+            probatio.Range(min=MIN_PROBLEM_TEMPERATURE, max=MAX_PROBLEM_TEMPERATURE),
+        ),
+        probatio.Required(
+            CONF_PROBLEM_TMP_USED, default=DEFAULT_PROBLEM_TMP_USED
+        ): probatio.All(
+            probatio.Coerce(int),
+            probatio.Range(min=MIN_PROBLEM_TMP_USED, max=MAX_PROBLEM_TMP_USED),
+        ),
     }
 )
 

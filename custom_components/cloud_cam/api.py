@@ -103,6 +103,14 @@ PATH_SNAPSHOT: Final = "/snapshot"
 PATH_RECORD: Final = "/record"
 PATH_RECORD_SPACE: Final = "/record-space"
 PATH_CLIPS: Final = "/clips"
+PATH_SSH: Final = "/ssh"
+PATH_WATCHDOG: Final = "/watchdog"
+# The kinds of sound the camera can listen for, as it names them in its
+# answers; the setting of each is at /sound-<kind, with dashes>.
+SOUND_KINDS: Final = ("baby_cry", "dog_bark", "glass_break", "smoke_alarm", "anomaly")
+PATH_SOUND_PREFIX: Final = "/sound-"
+# What the camera says of its network and its picture in /health.
+HEALTH_DOWN: Final = "down"
 
 # What the camera's updater says it is doing (GET /update, "state").
 UPDATE_STATE_IDLE: Final = "idle"
@@ -239,6 +247,27 @@ class CloudCamStatus:
     # Whether motion is recorded on the camera, and the megabytes for it.
     record: bool | None = None
     record_space: int | None = None
+    # Not reported before api 10: None then.
+    # Maintenance access (the SSH server) as set, and whether it runs for an
+    # hour because the button was pressed three times.
+    ssh: bool | None = None
+    ssh_button: bool | None = None
+    # The camera's button was pressed in the last five minutes.
+    button_pressed: bool | None = None
+    # Whether the camera restarts what stays away (Wi-Fi, its services, itself).
+    watchdog: bool | None = None
+    # The kinds of sound it listens for.
+    sounds: frozenset[str] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CloudCamSound:
+    """One kind of sound, as /motion reports it."""
+
+    # Heard now (the camera holds it for ten seconds after its end).
+    heard: bool
+    # How often it has begun since the camera's stream started.
+    count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,6 +317,24 @@ class CloudCamHealth:
     memory_free: int
     # Per cent of its RAM disk in use; None without a reading.
     tmp_used: int | None
+    # Not reported before api 10: None then, and whenever the camera's own
+    # watchdog says nothing.
+    # The firmware slot that is running: "a" or "b".
+    slot: str | None = None
+    # How often the stream's pipeline was started since the camera was.
+    stream_starts: int | None = None
+    # "up", "down" or "unused" (no Wi-Fi network stored); "up", "down" or
+    # "private".
+    network: str | None = None
+    picture: str | None = None
+    # What the camera's watchdog has done since the camera started: Wi-Fi and
+    # the control service started again, logs cut back; how many times in a
+    # row it has restarted the camera; the last thing it did, in its words.
+    wifi_restarts: int | None = None
+    service_restarts: int | None = None
+    logs_trimmed: int | None = None
+    restarts_in_a_row: int | None = None
+    watchdog_last: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,6 +348,9 @@ class CloudCamMotion:
     count: int
     # How much, 0 to about 250: the highest of the last two seconds.
     level: int
+    # The kinds of sound the camera listens for, each with what it hears.
+    # None when its sound detector is not running, and before api 10.
+    sounds: dict[str, CloudCamSound] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -330,6 +380,26 @@ class CloudCamWifi:
 def _optional[_T](data: dict[str, Any], key: str, kind: Callable[[Any], _T]) -> _T | None:
     """Return a value the camera may leave out or give as null."""
     return None if data.get(key) is None else kind(data[key])
+
+
+def _sounds_enabled(data: dict[str, Any]) -> frozenset[str] | None:
+    """Return the kinds of sound /status says are listened for; None before api 10."""
+    if f"sound_{SOUND_KINDS[0]}" not in data:
+        return None
+    return frozenset(kind for kind in SOUND_KINDS if data.get(f"sound_{kind}") is True)
+
+
+def _sounds_heard(data: Any) -> dict[str, CloudCamSound] | None:
+    """Return what /motion says of each kind of sound; None when it says nothing."""
+    if not isinstance(data, dict):
+        return None
+    return {
+        kind: CloudCamSound(
+            heard=bool(data[kind]["heard"]), count=int(data[kind]["count"])
+        )
+        for kind in SOUND_KINDS
+        if kind in data
+    }
 
 
 def _colour(text: str) -> tuple[int, int, int]:
@@ -605,6 +675,11 @@ class CloudCamClient:
                 motion_zones_max=_optional(data, "motion_zones_max", int),
                 record=_optional(data, "record", bool),
                 record_space=_optional(data, "record_space", int),
+                ssh=_optional(data, "ssh", bool),
+                ssh_button=_optional(data, "ssh_button", bool),
+                button_pressed=_optional(data, "button_pressed", bool),
+                watchdog=_optional(data, "watchdog", bool),
+                sounds=_sounds_enabled(data),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(
@@ -706,6 +781,22 @@ class CloudCamClient:
         """Set how many megabytes the camera's clips may take."""
         await self._put_text(PATH_RECORD_SPACE, str(megabytes))
 
+    async def set_ssh(self, on: bool) -> None:
+        """Switch maintenance access (the camera's SSH server) on or off."""
+        await self._put_text(PATH_SSH, "on" if on else "off")
+
+    async def set_watchdog(self, on: bool) -> None:
+        """Let the camera restart what stays away, or not."""
+        await self._put_text(PATH_WATCHDOG, "on" if on else "off")
+
+    async def set_sound(self, kind: str, on: bool) -> None:
+        """Listen for a kind of sound, or stop. The stream starts again."""
+        if kind not in SOUND_KINDS:
+            raise CloudCamResponseError("Not a kind of sound")
+        await self._put_text(
+            PATH_SOUND_PREFIX + kind.replace("_", "-"), "on" if on else "off"
+        )
+
     async def get_clips(self) -> list[CloudCamClip]:
         """Return the clips the camera keeps, newest first."""
         data = await self._get_json(PATH_CLIPS)
@@ -746,6 +837,15 @@ class CloudCamClient:
                 temperature=_optional(data, "temperature", float),
                 memory_free=int(data["memory_free"]),
                 tmp_used=tmp_used if tmp_used >= 0 else None,
+                slot=_optional(data, "slot", str),
+                stream_starts=_optional(data, "stream_starts", int),
+                network=_optional(data, "network", str),
+                picture=_optional(data, "picture", str),
+                wifi_restarts=_optional(data, "wifi_restarts", int),
+                service_restarts=_optional(data, "service_restarts", int),
+                logs_trimmed=_optional(data, "logs_trimmed", int),
+                restarts_in_a_row=_optional(data, "restarts_in_a_row", int),
+                watchdog_last=_optional(data, "watchdog_last", str),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(
@@ -764,6 +864,7 @@ class CloudCamClient:
                 motion=None if data["motion"] is None else bool(data["motion"]),
                 count=int(data.get("count", 0)),
                 level=int(data.get("level", 0)),
+                sounds=_sounds_heard(data.get("sounds")),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(

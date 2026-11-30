@@ -9,10 +9,12 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .api import SOUND_KINDS
 from .const import (
     API_WITH_CLIPS,
     API_WITH_INFRARED,
     API_WITH_PICTURE,
+    API_WITH_SOUNDS,
     API_WITH_STATUS_LIGHT,
 )
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
@@ -40,6 +42,114 @@ async def async_setup_entry(
         )
     if coordinator.info.api >= API_WITH_CLIPS:
         async_add_entities([CloudCamRecord(coordinator)])
+    if coordinator.info.api >= API_WITH_SOUNDS:
+        async_add_entities(
+            [
+                CloudCamMaintenance(coordinator),
+                CloudCamWatchdog(coordinator),
+                *(CloudCamListenFor(coordinator, kind) for kind in SOUND_KINDS),
+            ]
+        )
+
+
+class CloudCamMaintenance(CloudCamEntity, SwitchEntity):
+    """Maintenance access: whether the camera's SSH server runs.
+
+    It takes one key only, and that key gives complete control of the
+    camera. Off, the server does not run and open sessions are ended; three
+    presses of the camera's button within three seconds give one hour.
+    """
+
+    _attr_translation_key = "ssh"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: CloudCamCoordinator) -> None:
+        """Set up the switch."""
+        super().__init__(coordinator, "ssh")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the camera's own setting."""
+        return self.coordinator.data.ssh
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return whether the button has switched it on for an hour."""
+        return {"on_by_button": self.coordinator.data.ssh_button}
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Let the SSH server run."""
+        await self.coordinator.async_write(self.coordinator.client.set_ssh(True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """End the SSH server and its sessions."""
+        await self.coordinator.async_write(self.coordinator.client.set_ssh(False))
+
+
+class CloudCamWatchdog(CloudCamEntity, SwitchEntity):
+    """Whether the camera restarts what stays away.
+
+    On: no network address, no answer from its control service or no picture
+    for a long time makes the camera start Wi-Fi, the service or itself
+    again, with growing patience. Off is for looking at a camera in trouble
+    without it restarting under one's hands.
+    """
+
+    _attr_translation_key = "watchdog"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: CloudCamCoordinator) -> None:
+        """Set up the switch."""
+        super().__init__(coordinator, "watchdog")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the camera's own setting."""
+        return self.coordinator.data.watchdog
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Let the camera look after itself."""
+        await self.coordinator.async_write(self.coordinator.client.set_watchdog(True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Keep the camera from restarting anything by itself."""
+        await self.coordinator.async_write(
+            self.coordinator.client.set_watchdog(False)
+        )
+
+
+class CloudCamListenFor(CloudCamEntity, SwitchEntity):
+    """Whether the camera listens for one kind of sound.
+
+    The detector is the camera's own. Every change makes the stream start
+    again, which takes about ten seconds.
+    """
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: CloudCamCoordinator, kind: str) -> None:
+        """Set up the switch."""
+        super().__init__(coordinator, f"sound_{kind}")
+        self._attr_translation_key = f"sound_{kind}"
+        self._kind = kind
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the camera's own setting."""
+        sounds = self.coordinator.data.sounds
+        return None if sounds is None else self._kind in sounds
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Listen for this kind of sound."""
+        await self.coordinator.async_write(
+            self.coordinator.client.set_sound(self._kind, True)
+        )
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Stop listening for this kind of sound."""
+        await self.coordinator.async_write(
+            self.coordinator.client.set_sound(self._kind, False)
+        )
 
 
 class CloudCamRecord(CloudCamEntity, SwitchEntity):

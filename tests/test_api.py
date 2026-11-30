@@ -281,3 +281,121 @@ async def test_a_camera_that_keeps_hanging_up_is_an_error() -> None:
 
     with pytest.raises(CloudCamConnectionError):
         await client_for(handler).get_status()
+
+
+# What firmware at version 10 adds to /status, and its /health and /motion.
+STATUS_10 = STATUS_9 | {
+    "ssh": True,
+    "ssh_button": False,
+    "button_pressed": True,
+    "watchdog": True,
+    "sound_baby_cry": False,
+    "sound_dog_bark": True,
+    "sound_glass_break": False,
+    "sound_smoke_alarm": True,
+    "sound_anomaly": False,
+}
+HEALTH_10 = {
+    "uptime": 67,
+    "time": 1795997408,
+    "temperature": 56.0,
+    "memory_free": 208540,
+    "tmp_used": 1,
+    "clock_settable": True,
+    "slot": "b",
+    "stream_starts": 3,
+    "network": "unused",
+    "picture": "up",
+    "wifi_restarts": 0,
+    "service_restarts": 1,
+    "logs_trimmed": 2,
+    "restarts_in_a_row": 0,
+    "watchdog_last": "nothing",
+}
+MOTION_10 = {
+    "motion": False,
+    "count": 0,
+    "level": 0,
+    "sensitivity": 66,
+    "sounds": {
+        "dog_bark": {"heard": False, "count": 0},
+        "smoke_alarm": {"heard": True, "count": 7},
+    },
+}
+
+
+async def test_version_10_maintenance_watchdog_and_sounds() -> None:
+    seen: list = []
+    client = client_for(
+        answers(
+            {
+                ("GET", "/status"): httpx2.Response(200, json=STATUS_10),
+                ("GET", "/health"): httpx2.Response(200, json=HEALTH_10),
+                ("GET", "/motion"): httpx2.Response(200, json=MOTION_10),
+                ("PUT", "/ssh"): httpx2.Response(200, text="off"),
+                ("PUT", "/watchdog"): httpx2.Response(200, text="on"),
+                ("PUT", "/sound-smoke-alarm"): httpx2.Response(200, text="on"),
+                ("PUT", "/sound-baby-cry"): httpx2.Response(200, text="off"),
+            },
+            seen,
+        )
+    )
+    status = await client.get_status()
+    assert (status.ssh, status.ssh_button, status.button_pressed) == (True, False, True)
+    assert status.watchdog is True
+    assert status.sounds == frozenset({"dog_bark", "smoke_alarm"})
+    health = await client.get_health()
+    assert (health.slot, health.stream_starts, health.network, health.picture) == (
+        "b",
+        3,
+        "unused",
+        "up",
+    )
+    assert (health.service_restarts, health.logs_trimmed, health.restarts_in_a_row) == (
+        1,
+        2,
+        0,
+    )
+    assert health.watchdog_last == "nothing"
+    motion = await client.get_motion()
+    assert motion.sounds is not None and set(motion.sounds) == {"dog_bark", "smoke_alarm"}
+    assert motion.sounds["smoke_alarm"].heard is True
+    assert motion.sounds["smoke_alarm"].count == 7
+    assert motion.sounds["dog_bark"].heard is False
+    seen.clear()
+    await client.set_ssh(False)
+    await client.set_watchdog(True)
+    await client.set_sound("smoke_alarm", True)
+    await client.set_sound("baby_cry", False)
+    assert seen == [
+        ("PUT", "/ssh", b"off"),
+        ("PUT", "/watchdog", b"on"),
+        ("PUT", "/sound-smoke-alarm", b"on"),
+        ("PUT", "/sound-baby-cry", b"off"),
+    ]
+    with pytest.raises(CloudCamResponseError):
+        await client.set_sound("door_bell", True)
+    assert len(seen) == 4
+
+
+async def test_older_firmware_and_a_silent_watchdog_leave_the_new_values_unknown() -> None:
+    client = client_for(
+        answers(
+            {
+                ("GET", "/status"): httpx2.Response(200, json=STATUS_9),
+                ("GET", "/health"): httpx2.Response(
+                    200,
+                    json=HEALTH_10
+                    | {"slot": None, "network": None, "restarts_in_a_row": None},
+                ),
+                ("GET", "/motion"): httpx2.Response(
+                    200, json=MOTION_10 | {"sounds": None}
+                ),
+            }
+        )
+    )
+    status = await client.get_status()
+    assert (status.ssh, status.watchdog, status.sounds) == (None, None, None)
+    health = await client.get_health()
+    assert (health.slot, health.network, health.restarts_in_a_row) == (None, None, None)
+    assert (await client.get_motion()).sounds is None

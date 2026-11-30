@@ -25,7 +25,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
-from .const import API_WITH_PICTURE, API_WITH_WIFI
+from .const import API_WITH_PICTURE, API_WITH_SOUNDS, API_WITH_WIFI
 from .coordinator import (
     CloudCamConfigEntry,
     CloudCamCoordinator,
@@ -100,6 +100,36 @@ SENSORS: tuple[CloudCamSensorEntityDescription, ...] = (
             None if coordinator.health is None else coordinator.health.tmp_used
         ),
         min_api=API_WITH_PICTURE,
+    ),
+    CloudCamSensorEntityDescription(
+        key="stream_starts",
+        translation_key="stream_starts",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda coordinator: (
+            None if coordinator.health is None else coordinator.health.stream_starts
+        ),
+        min_api=API_WITH_SOUNDS,
+    ),
+    CloudCamSensorEntityDescription(
+        key="firmware_slot",
+        translation_key="firmware_slot",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda coordinator: (
+            None if coordinator.health is None else coordinator.health.slot
+        ),
+        min_api=API_WITH_SOUNDS,
+    ),
+    CloudCamSensorEntityDescription(
+        key="watchdog_last",
+        translation_key="watchdog_last",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda coordinator: (
+            None if coordinator.health is None else coordinator.health.watchdog_last
+        ),
+        min_api=API_WITH_SOUNDS,
     ),
     CloudCamSensorEntityDescription(
         key="wifi_signal",
