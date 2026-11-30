@@ -24,7 +24,7 @@ One device per camera, with these entities:
 | (the device name) | Camera | Live picture and sound, still pictures, talking through the camera (see below). Turning the camera off is the same as switching Privacy on. With firmware at version 8, still pictures come from the camera's latest key frame and no longer keep the stream open |
 | Speaker | Media player | Plays media and text-to-speech through the camera's speaker |
 | Speaker volume | Number | 0 to 100 |
-| Microphone volume | Number | 0 to 12 |
+| Microphone sensitivity | Number | How much the microphone is amplified, 0 to 12. Higher picks up quieter sounds and more background noise |
 | Night vision | Select | Automatic, Day or Night |
 | Stream in use | Binary sensor | On while something is taking the camera's stream; the attribute `viewers` says how many |
 | Status light | Switch | Whether the front light shows that the stream is in use |
@@ -37,7 +37,7 @@ One device per camera, with these entities:
 | Motion level | Sensor | How much moves, 0 to about 250, as the camera's detector measures it |
 | Privacy | Switch | On: no picture and no microphone (see below) |
 | Record motion | Switch | On: the camera keeps a clip of every movement on its own storage (see Recording below) |
-| Recording space | Number | Megabytes the camera's clips may take, 20 to 400; the oldest make room |
+| Recording space | Number | How much of the camera's own storage its clips of motion may fill, 20 to 400 MB (200 to begin with). When that is full the oldest clips are deleted to make room for new ones |
 | Night vision active | Binary sensor | On while the picture is in night vision, whoever chose it |
 | Illuminance | Sensor | The camera's light sensor, in lux |
 | Front light | Light | The front light as a small lamp, in any colour and brightness |
@@ -45,7 +45,7 @@ One device per camera, with these entities:
 | Flip picture, Mirror picture | Switch | Upside down, left to right. Both together turn the picture half round, for a camera hung from a ceiling |
 | Bitrate | Number | The video's target in kbit/s, 200 to 8000 |
 | Frame rate | Number | Frames a second, 1 to 30 |
-| Key frame distance | Number | Frames between two key frames, 5 to 300 |
+| Key frame distance | Number | How often the video carries a complete picture (a key frame); the frames between only describe what changed. In frames, 5 to 300; 30 to begin with, which at 30 frames a second is one a second. Smaller: a viewer gets a picture sooner after opening the stream and a glitch clears sooner, at the cost of quality for the same bitrate. Larger: better quality or less data, but a slower start |
 | Temperature, Last restart | Sensor | Diagnostics: the camera's board temperature, and when it last started |
 | Signal strength, Wi-Fi network | Sensor | Diagnostics: the camera's Wi-Fi |
 | Free memory, RAM disk used | Sensor | Diagnostics, disabled until you enable them |
@@ -56,7 +56,7 @@ One device per camera, with these entities:
 | Listen for baby cry, dog bark, glass break, smoke alarm, unusual sound | Switch | Which kinds of sound the camera listens for (see Sounds below). All off to begin with |
 | Baby cry, Dog bark, Glass break, Smoke alarm, Unusual sound | Binary sensor | On while the camera hears that kind of sound, and for ten seconds after; *Unknown* while it does not listen for it |
 | Problem | Binary sensor | Diagnostics: on when the camera is not well (see Looking after itself below) |
-| Self-recovery | Switch | Whether the camera restarts what stays away: Wi-Fi, its control service, itself |
+| Self-recovery | Switch | On (as it should stay): the camera gets itself out of trouble. It restarts Wi-Fi when it has had no network for 5 minutes, its control service when that stops answering, and itself when the network, the service or the picture stays away longer. Off: it only reports. For fault-finding |
 | Maintenance access (SSH) | Switch | Whether the camera's SSH server runs (see below) |
 | Stream starts | Sensor | Diagnostics: how often the camera's stream has started since the camera did |
 | Firmware slot, Last self-recovery action | Sensor | Diagnostics, disabled until you enable them |

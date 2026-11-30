@@ -221,7 +221,7 @@
         "name": "Speaker volume"
       },
       "mic_volume": {
-        "name": "Microphone volume"
+        "name": "Microphone sensitivity"
       },
       "ir_level": {
         "name": "Infrared brightness"
