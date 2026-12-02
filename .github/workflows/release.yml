@@ -1,0 +1,32 @@
+name: Release
+
+# A tag that is a version number (0.13.0) becomes a release on GitHub. HACS
+# shows releases by their number; without any it can only show commits.
+# The tag has to be the version in the integration's manifest.
+
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: The tag is the manifest's version
+        run: |
+          version=$(python3 -c "import json; print(json.load(open('custom_components/cloud_cam/manifest.json'))['version'])")
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The tag $GITHUB_REF_NAME is not the manifest's version $version"
+            exit 1
+          fi
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
