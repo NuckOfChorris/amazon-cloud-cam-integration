@@ -53,6 +53,9 @@ class CloudCamSensorEntityDescription(SensorEntityDescription):
 
     value_fn: Callable[[CloudCamCoordinator], StateType]
     min_api: int
+    # Readings that only some firmware or some hardware gives: the sensor is
+    # made when this says the camera has it.
+    exists_fn: Callable[[CloudCamCoordinator], bool] = lambda coordinator: True
 
 
 SENSORS: tuple[CloudCamSensorEntityDescription, ...] = (
@@ -100,6 +103,41 @@ SENSORS: tuple[CloudCamSensorEntityDescription, ...] = (
             None if coordinator.health is None else coordinator.health.tmp_used
         ),
         min_api=API_WITH_PICTURE,
+    ),
+    CloudCamSensorEntityDescription(
+        key="storage_written",
+        translation_key="storage_written",
+        device_class=SensorDeviceClass.DATA_SIZE,
+        # since the camera's start: Home Assistant's statistics add the
+        # starts up, which is the point (how hard the firmware is on the chip)
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        native_unit_of_measurement=UnitOfInformation.KILOBYTES,
+        suggested_unit_of_measurement=UnitOfInformation.MEGABYTES,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda coordinator: (
+            None if coordinator.health is None else coordinator.health.storage_written
+        ),
+        min_api=API_WITH_PICTURE,
+        exists_fn=lambda coordinator: (
+            coordinator.health is not None
+            and coordinator.health.storage_written is not None
+        ),
+    ),
+    CloudCamSensorEntityDescription(
+        key="storage_life_used",
+        translation_key="storage_life_used",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda coordinator: (
+            None if coordinator.health is None else coordinator.health.storage_life_used
+        ),
+        min_api=API_WITH_PICTURE,
+        exists_fn=lambda coordinator: (
+            coordinator.health is not None
+            and coordinator.health.storage_life_used is not None
+        ),
     ),
     CloudCamSensorEntityDescription(
         key="stream_starts",
@@ -163,6 +201,7 @@ async def async_setup_entry(
         CloudCamSensor(coordinator, description)
         for description in SENSORS
         if coordinator.info.api >= description.min_api
+        and description.exists_fn(coordinator)
     ]
     if coordinator.info.api >= API_WITH_PICTURE:
         entities.append(CloudCamLastRestart(coordinator))

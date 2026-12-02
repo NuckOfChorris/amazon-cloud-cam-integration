@@ -293,6 +293,12 @@
       "firmware_slot": {
         "name": "Firmware slot"
       },
+      "storage_written": {
+        "name": "Storage written"
+      },
+      "storage_life_used": {
+        "name": "Storage life used"
+      },
       "watchdog_last": {
         "name": "Last self-recovery action"
       }

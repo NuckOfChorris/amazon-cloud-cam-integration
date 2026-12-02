@@ -64,6 +64,64 @@ def test_an_update_file_from_1_0_on_says_its_number() -> None:
     assert (stored.name, stored.version, stored.release) == ("bench100", None, "bench100")
 
 
+def _with_notes(notes: bytes, image: int = firmware.MIN_BYTES) -> bytes:
+    manifest = (b"name=bench107\nsize=%d\nsha512=00\nversion=1.7\n" % image).ljust(firmware.MANIFEST_BYTES, b"\0")
+    return firmware.MAGIC + bytes(firmware.SIGNATURE_BYTES) + manifest + bytes(image) + firmware.NOTES_MARK + notes
+
+
+def test_an_update_file_can_carry_its_notes() -> None:
+    blob = _with_notes("- One thing\n- Another, with an accent: caf\u00e9\n".encode())
+    stored = firmware.describe_bytes(blob)
+    assert stored.notes == "- One thing\n- Another, with an accent: caf\u00e9"
+    assert (stored.name, stored.release) == ("bench107", "1.7")
+    # the size is the size of what a camera gets
+    assert stored.size == stored.payload_bytes == firmware.HEADER_BYTES + firmware.MIN_BYTES
+    sent = firmware.payload(blob)
+    assert len(sent) == stored.payload_bytes and firmware.NOTES_MARK not in sent
+    assert firmware.describe_bytes(sent).notes is None
+
+
+def test_a_file_without_notes_is_sent_whole() -> None:
+    blob = _update_file(b"bench25")
+    assert firmware.describe_bytes(blob).payload_bytes is None
+    assert firmware.payload(blob) == blob
+
+
+def test_the_largest_image_may_still_carry_notes() -> None:
+    blob = _with_notes(b"x" * firmware.NOTES_MAX_BYTES, image=firmware.MAX_BYTES - firmware.HEADER_BYTES)
+    assert len(firmware.payload(blob)) == firmware.MAX_BYTES
+
+
+def test_notes_that_are_too_long_are_refused() -> None:
+    with pytest.raises(firmware.FirmwareFileError):
+        firmware.describe_bytes(_with_notes(b"x" * (firmware.NOTES_MAX_BYTES + 1)))
+
+
+def test_what_follows_the_image_and_is_not_notes_is_left_in() -> None:
+    # not ours to cut off: the camera refuses a file of the wrong length itself
+    blob = _with_notes(b"")[: -len(firmware.NOTES_MARK)] + b"0123456789ABCDEFG"
+    stored = firmware.describe_bytes(blob)
+    assert stored.notes is None and stored.payload_bytes is None
+    assert firmware.payload(blob) == blob
+
+
+@pytest.mark.parametrize(
+    ("name", "than", "older"),
+    [
+        ("bench103", "bench106", True),
+        ("bench106", "bench103", False),
+        ("bench106", "bench106", False),
+        ("bench28", "bench100", True),
+        ("bench103x", "bench106", True),
+        ("bench106", "bench103x", False),
+        ("other", "bench106", False),
+        ("bench106", "other", False),
+    ],
+)
+def test_which_image_is_older(name: str, than: str, older: bool) -> None:
+    assert firmware.is_older(name, than) is older
+
+
 @pytest.mark.parametrize(
     "blob",
     [

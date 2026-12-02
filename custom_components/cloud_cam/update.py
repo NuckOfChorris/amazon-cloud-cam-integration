@@ -1,8 +1,9 @@
 """Update platform for the Cloud Cam integration: the camera's firmware.
 
 Home Assistant keeps one update file (uploaded through the integration's
-options). When it names another image than the one a camera runs, that
-camera's Firmware entity offers it. Installing sends the file; the camera
+options). When it names another image than the one a camera runs, and not
+an older one, that camera's Firmware entity offers it, with the release's
+notes when the file carries them. Installing sends the file; the camera
 checks its signature, writes its spare slot, restarts into the new image on
 trial and confirms it once it works. If the new image does not work the
 camera returns to the old one by itself, and the install ends with an error
@@ -56,6 +57,8 @@ from .firmware import (
     StoredFirmware,
     describe_bytes,
     firmware_path,
+    is_older,
+    payload,
     read_stored,
 )
 
@@ -94,7 +97,11 @@ class CloudCamFirmwareUpdate(CloudCamEntity, UpdateEntity):
 
     _attr_translation_key = "firmware"
     _attr_device_class = UpdateDeviceClass.FIRMWARE
-    _attr_supported_features = UpdateEntityFeature.INSTALL | UpdateEntityFeature.PROGRESS
+    _attr_supported_features = (
+        UpdateEntityFeature.INSTALL
+        | UpdateEntityFeature.PROGRESS
+        | UpdateEntityFeature.RELEASE_NOTES
+    )
 
     def __init__(self, coordinator: CloudCamCoordinator) -> None:
         """Set up the entity."""
@@ -141,24 +148,43 @@ class CloudCamFirmwareUpdate(CloudCamEntity, UpdateEntity):
         return self.coordinator.info.release
 
     @property
+    def _offered(self) -> StoredFirmware | None:
+        """Return the kept update file when it is something to install.
+
+        Not when it is the image that runs, and not when it is an older one:
+        the camera counts by the number in an image's name and refuses a
+        lower one itself (unless its button was just pressed, and then the
+        firmware project's own tool is the way).
+        """
+        stored = self._stored
+        running = self.coordinator.info.firmware
+        if stored is None or stored.name == running or is_older(stored.name, running):
+            return None
+        return stored
+
+    @property
     def latest_version(self) -> str:
-        """Return the kept update file's image, or what is running."""
-        if self._stored is None or self._stored.name == self.coordinator.info.firmware:
-            return self.installed_version
-        return self._stored.release
+        """Return the kept update file's release when it is on offer, or what is running."""
+        offered = self._offered
+        return self.installed_version if offered is None else offered.release
 
     def version_is_newer(self, latest_version: str, installed_version: str) -> bool:
-        """Offer the kept file whenever it is another image than the running one.
+        """Offer whatever latest_version has let through.
 
-        The names say nothing reliable about order, and going back to an
-        earlier image is a legitimate thing to want.
+        Release numbers are not compared as text here ("1.10" against
+        "1.9"); what is older is decided by the images' numbers above.
         """
         return latest_version != installed_version
+
+    async def async_release_notes(self) -> str | None:
+        """Return the notes that the update file on offer carries."""
+        offered = self._offered
+        return None if offered is None else offered.notes
 
     @property
     def release_summary(self) -> str | None:
         """Say what would be installed."""
-        if self._stored is None or self._stored.name == self.coordinator.info.firmware:
+        if self._offered is None:
             return None
         megabytes = self._stored.size / BYTES_PER_MEGABYTE
         return (
@@ -206,7 +232,9 @@ class CloudCamFirmwareUpdate(CloudCamEntity, UpdateEntity):
             )
         try:
             blob = await self.hass.async_add_executor_job(path.read_bytes)
-            # what is sent is what is named: both from the same bytes
+            # what is sent is what is named: both from the same bytes, and
+            # without the notes, which are not for the camera
+            blob = payload(blob)
             name = describe_bytes(blob).name
         except (OSError, FirmwareFileError) as err:
             raise HomeAssistantError(

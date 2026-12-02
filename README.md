@@ -59,6 +59,8 @@ One device per camera, with these entities:
 | Self-recovery | Switch | On (as it should stay): the camera gets itself out of trouble. It restarts Wi-Fi when it has had no network for 5 minutes, its control service when that stops answering, and itself when the network, the service or the picture stays away longer. Off: it only reports. For fault-finding |
 | Maintenance access (SSH) | Switch | Whether the camera's SSH server runs (see below) |
 | Stream starts | Sensor | Diagnostics: how often the camera's stream has started since the camera did |
+| Storage written | Sensor | Diagnostics, firmware 1.7 and later: how much has been written to the camera's storage. The camera counts from its start; Home Assistant's statistics add the starts up, so a week or a month shows how hard the firmware is on the chip |
+| Storage life used | Sensor | Diagnostics: the storage chip's own estimate of its wear, in per cent. Only on cameras whose chip gives one (newer kinds of eMMC); on the others the sensor is not made |
 | Firmware slot, Last self-recovery action | Sensor | Diagnostics, disabled until you enable them |
 
 Entity IDs follow the name you give the device.
@@ -354,8 +356,15 @@ project's tools (`update_sign.py` makes a `.ccupdate` file). To install one:
    Home Assistant keeps it (in `cloud_cam/firmware.ccupdate` in its
    configuration folder); nothing is sent to a camera yet. One uploaded file
    serves all your cameras.
-2. Every camera that runs another firmware now shows an update under its
-   **Firmware** entity. Press **Install** there.
+2. Every camera that runs an older firmware now shows an update under its
+   **Firmware** entity, with the release's notes if the file carries them
+   (files made by `update_sign.py` from firmware 1.7 on do). Press
+   **Install** there.
+
+A file that is older than what a camera runs is not offered to it. The
+cameras refuse such a file themselves unless their button was pressed in the
+last five minutes; going back is done with the firmware project's
+`update_send.py`, at the camera.
 
 The camera checks the file's signature itself and refuses anything not signed
 with your update key: the camera's login alone cannot install firmware. It

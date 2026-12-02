@@ -8,6 +8,10 @@ The camera's firmware has its own releases and its own list: see the [firmware r
 
 2 December 2026
 
+- **Firmware notes.** The **Firmware** entity shows a release's notes before you install it, when the update file carries them (files made by the firmware project's `update_sign.py` from firmware 1.7 on do).
+- **Older firmware is not offered.** A kept update file that is older than what a camera runs no longer shows as an update for that camera.
+- **Storage written**, a new diagnostic sensor (firmware 1.7 and later): how much has been written to the camera's storage, added up by Home Assistant's statistics.
+- **Storage life used**, a diagnostic sensor for cameras whose storage chip gives its own estimate of its wear. The first camera's chip is of an older kind that does not, and there the sensor is not made.
 - **Problem** has a new reason, `storage_not_answering`. Firmware 1.6 reads a little of the camera's storage once a minute, says in its health report whether the storage answers, and restarts the camera when it has not answered for five minutes. With older firmware the reason never shows.
 - Releases have notes: this file.
 
