@@ -35,6 +35,7 @@ ATTR_REASONS = "reasons"
 # What the "Problem" sensor names as its reasons.
 REASON_PICTURE = "no_picture"
 REASON_NETWORK = "no_network_address"
+REASON_STORAGE = "storage_not_answering"
 REASON_RESTARTS = "restarted_itself"
 REASON_TEMPERATURE = "hot"
 REASON_TMP = "ram_disk_full"
@@ -90,6 +91,8 @@ class CloudCamProblem(CloudCamEntity, BinarySensorEntity):
             reasons.append(REASON_PICTURE)
         if health.network == HEALTH_DOWN:
             reasons.append(REASON_NETWORK)
+        if health.storage == HEALTH_DOWN:
+            reasons.append(REASON_STORAGE)
         if health.restarts_in_a_row:
             reasons.append(REASON_RESTARTS)
         if health.temperature is not None and health.temperature >= options.get(

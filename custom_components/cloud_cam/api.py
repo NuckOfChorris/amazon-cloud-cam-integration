@@ -364,6 +364,9 @@ class CloudCamHealth:
     # "private".
     network: str | None = None
     picture: str | None = None
+    # Whether the camera's storage still answers a read: "up" or "down".
+    # None with firmware before release 1.6, which does not look.
+    storage: str | None = None
     # What the camera's watchdog has done since the camera started: Wi-Fi and
     # the control service started again, logs cut back; how many times in a
     # row it has restarted the camera; the last thing it did, in its words.
@@ -913,6 +916,7 @@ class CloudCamClient:
                 stream_starts=_optional(data, "stream_starts", int),
                 network=_optional(data, "network", str),
                 picture=_optional(data, "picture", str),
+                storage=_optional(data, "storage", str),
                 wifi_restarts=_optional(data, "wifi_restarts", int),
                 service_restarts=_optional(data, "service_restarts", int),
                 logs_trimmed=_optional(data, "logs_trimmed", int),

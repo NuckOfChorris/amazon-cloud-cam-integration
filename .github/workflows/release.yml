@@ -1,24 +1,31 @@
 name: Release
 
-# A tag that is a version number (0.13.0) becomes a release on GitHub. HACS
-# shows releases by their number; without any it can only show commits.
-# The tag has to be the version in the integration's manifest.
+# A tag that is a version number (0.14.0) becomes a release on GitHub, with
+# that version's part of CHANGELOG.md as its notes. HACS shows releases by
+# their number and shows their notes; without releases it can only show
+# commits. The tag has to be the version in the integration's manifest.
+#
+# A change to CHANGELOG.md on the main branch brings the notes of the
+# releases that exist up to date.
 
 on:
   push:
     tags:
       - "[0-9]+.[0-9]+.[0-9]+"
+    branches:
+      - main
+    paths:
+      - CHANGELOG.md
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
       - name: The tag is the manifest's version
         run: |
           version=$(python3 -c "import json; print(json.load(open('custom_components/cloud_cam/manifest.json'))['version'])")
@@ -29,4 +36,21 @@ jobs:
       - name: Make the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+        run: |
+          python3 .github/release_notes.py "$GITHUB_REF_NAME" > notes.md
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+
+  notes:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Bring the notes of existing releases up to date
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for tag in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do
+            if python3 .github/release_notes.py "$tag" > notes.md; then
+              gh release edit "$tag" --notes-file notes.md
+            fi
+          done

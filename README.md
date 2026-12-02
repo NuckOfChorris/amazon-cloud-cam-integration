@@ -277,6 +277,8 @@ the camera restart all day. Ten quiet minutes set that back. **Self-recovery**
 off stops all of it, for looking at a camera in trouble.
 
 **Problem** is on when the camera reports no picture or no network address,
+when its storage has stopped answering (firmware 1.6 and later look once a
+minute, and restart the camera after five minutes of silence),
 when it has restarted itself and not yet had ten quiet minutes, when its
 board is as hot as **Problem: temperature from**, or when its RAM disk is as
 full as **Problem: RAM disk used from** (both under **Configure >
