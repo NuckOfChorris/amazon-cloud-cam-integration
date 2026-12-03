@@ -4,6 +4,12 @@ What changed in each version of the integration. Each release on GitHub carries 
 
 The camera's firmware has its own releases and its own list: see the [firmware repository](https://github.com/NuckOfChorris/amazon-cloud-cam-firmware/blob/main/CHANGELOG.md). Entities appear only when the camera's firmware has what they need, so a newer integration always works with older firmware.
 
+## 0.17.0
+
+3 December 2026
+
+- **Storage free**, a new diagnostic sensor (firmware 1.8 and later): how much room is left on the camera's own storage, where its settings and clips are.
+
 ## 0.16.0
 
 3 December 2026

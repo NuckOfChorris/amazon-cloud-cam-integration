@@ -62,6 +62,7 @@ One device per camera, with these entities:
 | Maintenance access (SSH) | Switch | Whether the camera's SSH server runs (see below) |
 | Stream starts | Sensor | Diagnostics: how often the camera's stream has started since the camera did |
 | Storage written | Sensor | Diagnostics, firmware 1.7 and later: how much has been written to the camera's storage. The camera counts from its start; Home Assistant's statistics add the starts up, so a week or a month shows how hard the firmware is on the chip |
+| Storage free | Sensor | Diagnostics, firmware 1.8 and later: how much room is left on the camera's own storage for its settings and clips. The camera has about 500 MB of it; **Recording space** says how much of that the clips may take |
 | Storage life used | Sensor | Diagnostics: the storage chip's own estimate of its wear, in per cent. Only on cameras whose chip gives one (newer kinds of eMMC); on the others the sensor is not made |
 | Firmware slot, Last self-recovery action | Sensor | Diagnostics, disabled until you enable them |
 

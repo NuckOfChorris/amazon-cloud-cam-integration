@@ -412,6 +412,10 @@ class CloudCamHealth:
     # None when the chip gives no estimate, as older kinds do not.
     storage_written: int | None = None
     storage_life_used: int | None = None
+    # kB free for the camera's own files (settings, clips) and the size of
+    # the part of its storage that holds them, from firmware 1.8 on.
+    storage_free: int | None = None
+    storage_size: int | None = None
     # What the camera's watchdog has done since the camera started: Wi-Fi and
     # the control service started again, logs cut back; how many times in a
     # row it has restarted the camera; the last thing it did, in its words.
@@ -1019,6 +1023,8 @@ class CloudCamClient:
                 storage=_optional(data, "storage", str),
                 storage_written=_optional(data, "storage_written", int),
                 storage_life_used=_optional(data, "storage_life_used", int),
+                storage_free=_optional(data, "storage_free", int),
+                storage_size=_optional(data, "storage_size", int),
                 wifi_restarts=_optional(data, "wifi_restarts", int),
                 service_restarts=_optional(data, "service_restarts", int),
                 logs_trimmed=_optional(data, "logs_trimmed", int),

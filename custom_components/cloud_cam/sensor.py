@@ -152,6 +152,24 @@ SENSORS: tuple[CloudCamSensorEntityDescription, ...] = (
         ),
     ),
     CloudCamSensorEntityDescription(
+        key="storage_free",
+        translation_key="storage_free",
+        device_class=SensorDeviceClass.DATA_SIZE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfInformation.KILOBYTES,
+        suggested_unit_of_measurement=UnitOfInformation.MEGABYTES,
+        suggested_display_precision=0,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda coordinator: (
+            None if coordinator.health is None else coordinator.health.storage_free
+        ),
+        min_api=API_WITH_PICTURE,
+        exists_fn=lambda coordinator: (
+            coordinator.health is not None
+            and coordinator.health.storage_free is not None
+        ),
+    ),
+    CloudCamSensorEntityDescription(
         key="storage_life_used",
         translation_key="storage_life_used",
         state_class=SensorStateClass.MEASUREMENT,

@@ -516,3 +516,15 @@ async def test_version_13_the_release_number() -> None:
         client = client_for(answers({("GET", "/info"): httpx2.Response(200, json=answer)}))
         got = await client.get_info()
         assert (got.version, got.release) == (None, "bench28")
+
+
+async def test_health_says_how_much_storage_is_free_from_firmware_1_8_on() -> None:
+    newer = HEALTH_10 | {"storage_free": 448996, "storage_size": 499656}
+    client = client_for(answers({("GET", "/health"): httpx2.Response(200, json=newer)}))
+    health = await client.get_health()
+    assert (health.storage_free, health.storage_size) == (448996, 499656)
+    # older firmware does not say, and a camera that cannot ask says null
+    for older in (HEALTH_10, HEALTH_10 | {"storage_free": None, "storage_size": None}):
+        client = client_for(answers({("GET", "/health"): httpx2.Response(200, json=older)}))
+        health = await client.get_health()
+        assert (health.storage_free, health.storage_size) == (None, None)

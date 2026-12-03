@@ -305,6 +305,9 @@
       "storage_life_used": {
         "name": "Storage life used"
       },
+      "storage_free": {
+        "name": "Storage free"
+      },
       "watchdog_last": {
         "name": "Last self-recovery action"
       }
