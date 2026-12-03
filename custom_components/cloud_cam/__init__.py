@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .clips import CloudCamClipView
+from .clips import CloudCamClipThumbnailView, CloudCamClipView
 from .const import API_WITH_MOTION, CONF_RTSP_PORT, DOMAIN
 from .coordinator import (
     CloudCamConfigEntry,
@@ -35,8 +35,9 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up what all cameras share: where their clips are handed out."""
+    """Set up what all cameras share: where their clips and the clips' pictures are handed out."""
     hass.http.register_view(CloudCamClipView())
+    hass.http.register_view(CloudCamClipThumbnailView())
     return True
 
 

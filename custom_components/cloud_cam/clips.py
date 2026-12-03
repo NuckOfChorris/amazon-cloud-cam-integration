@@ -1,9 +1,15 @@
-"""Clips recorded by a camera, made playable.
+"""Clips recorded by a camera, made playable, and a small picture of each.
 
 The camera keeps a clip as plain H.264, exactly the data of its stream. A
-browser wants an MP4 file. This view fetches a clip from the camera when it
-is asked for, has ffmpeg put it into an MP4 file without encoding anything
-again, and keeps the last few such files in the system's temporary directory.
+browser wants an MP4 file. The first view here fetches a clip from the camera
+when it is asked for, has ffmpeg put it into an MP4 file without encoding
+anything again, and keeps the last few such files in the system's temporary
+directory.
+
+The second view gives the media browser a picture to show for a clip: the
+clip's first picture, made small. For that only the start of the clip is
+fetched, a few hundred kilobytes of what can be tens of megabytes. The
+pictures are kept in the same directory.
 """
 
 from __future__ import annotations
@@ -25,6 +31,7 @@ from homeassistant.core import HomeAssistant
 
 from .api import CLIP_NAME_RE, CloudCamError, clip_from_name
 from .const import API_WITH_CLIPS, DOMAIN, LOGGER
+from .picture import async_jpeg
 
 CLIP_MIME_TYPE: Final = "video/mp4"
 CLIP_URL: Final = "/api/cloud_cam/clip/{entry_id}/{name}.mp4"
@@ -32,6 +39,17 @@ CLIP_URL: Final = "/api/cloud_cam/clip/{entry_id}/{name}.mp4"
 # how many are kept: opening one more removes the one opened longest ago.
 CACHE_DIR: Final = "cloud_cam_clips"
 CACHE_FILES: Final = 16
+CLIP_SUFFIX: Final = ".mp4"
+# A clip's picture for the media browser: its address, how wide it is made
+# (pixels; the height follows the picture's shape) and how many are kept.
+THUMBNAIL_MIME_TYPE: Final = "image/jpeg"
+THUMBNAIL_URL: Final = "/api/cloud_cam/clip_thumbnail/{entry_id}/{name}.jpg"
+THUMBNAIL_SUFFIX: Final = ".jpg"
+THUMBNAIL_WIDTH: Final = 320
+THUMBNAIL_FILES: Final = 500
+# How long a browser may keep a clip's picture without asking again: a clip
+# never changes. Seconds.
+THUMBNAIL_MAX_AGE: Final = 24 * 60 * 60
 # Seconds ffmpeg gets to put a clip into an MP4 file.
 REMUX_TIMEOUT: Final = 60.0
 # An MP4 file a browser can begin to play before it has all of it.
@@ -43,20 +61,39 @@ def clip_url(entry_id: str, name: str) -> str:
     return CLIP_URL.format(entry_id=entry_id, name=name)
 
 
-def _cache_path(entry_id: str, name: str) -> Path:
-    return Path(tempfile.gettempdir()) / CACHE_DIR / f"{entry_id}-{name}.mp4"
+def clip_thumbnail_url(entry_id: str, name: str) -> str:
+    """Return the address of a clip's picture inside Home Assistant."""
+    return THUMBNAIL_URL.format(entry_id=entry_id, name=name)
 
 
-def _prune(keep: Path) -> None:
-    """Remove all but the newest MP4 files. Blocking."""
+def _cache_path(entry_id: str, name: str, suffix: str = CLIP_SUFFIX) -> Path:
+    return Path(tempfile.gettempdir()) / CACHE_DIR / f"{entry_id}-{name}{suffix}"
+
+
+def _prune(keep: Path, count: int = CACHE_FILES) -> None:
+    """Remove all but the newest files of the kept one's kind. Blocking."""
     files = sorted(
-        (path for path in keep.parent.glob("*.mp4") if path != keep),
+        (path for path in keep.parent.glob(f"*{keep.suffix}") if path != keep),
         key=lambda path: path.stat().st_mtime,
         reverse=True,
     )
-    for path in files[CACHE_FILES - 1 :]:
+    for path in files[count - 1 :]:
         with suppress(OSError):
             path.unlink()
+
+
+def _entry_with_clips(hass: HomeAssistant, entry_id: str, name: str):
+    """Return the camera's entry if it is set up, keeps clips and the name is a clip's."""
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if (
+        entry is None
+        or entry.domain != DOMAIN
+        or entry.state is not ConfigEntryState.LOADED
+        or entry.runtime_data.info.api < API_WITH_CLIPS
+        or not CLIP_NAME_RE.fullmatch(name)
+    ):
+        return None
+    return entry
 
 
 async def _async_remux(
@@ -133,14 +170,8 @@ class CloudCamClipView(HomeAssistantView):
     ) -> web.StreamResponse:
         """Hand out the clip, fetching it from the camera if it is not kept."""
         hass: HomeAssistant = request.app["hass"]
-        entry = hass.config_entries.async_get_entry(entry_id)
-        if (
-            entry is None
-            or entry.domain != DOMAIN
-            or entry.state is not ConfigEntryState.LOADED
-            or entry.runtime_data.info.api < API_WITH_CLIPS
-            or not CLIP_NAME_RE.fullmatch(name)
-        ):
+        entry = _entry_with_clips(hass, entry_id, name)
+        if entry is None:
             return web.Response(status=HTTPStatus.NOT_FOUND)
         path = _cache_path(entry_id, name)
         async with self._lock:
@@ -154,3 +185,54 @@ class CloudCamClipView(HomeAssistantView):
                 if not await _async_remux(hass, h264, clip.frame_rate, path):
                     return web.Response(status=HTTPStatus.INTERNAL_SERVER_ERROR)
         return web.FileResponse(path, headers={"Content-Type": CLIP_MIME_TYPE})
+
+
+class CloudCamClipThumbnailView(HomeAssistantView):
+    """A small picture of one clip of one camera: its first picture as a JPEG."""
+
+    url = THUMBNAIL_URL
+    name = "api:cloud_cam:clip_thumbnail"
+
+    def __init__(self) -> None:
+        """Set up the view."""
+        # One picture is fetched and made at a time: the media browser asks
+        # for a screenful at once, and the camera answers one request at a time.
+        self._lock = asyncio.Lock()
+
+    async def get(
+        self, request: web.Request, entry_id: str, name: str
+    ) -> web.StreamResponse:
+        """Hand out the picture, making it from the clip's start if it is not kept."""
+        hass: HomeAssistant = request.app["hass"]
+        entry = _entry_with_clips(hass, entry_id, name)
+        if entry is None:
+            return web.Response(status=HTTPStatus.NOT_FOUND)
+        path = _cache_path(entry_id, name, THUMBNAIL_SUFFIX)
+        async with self._lock:
+            if not await hass.async_add_executor_job(path.is_file):
+                try:
+                    frame = await entry.runtime_data.client.get_clip_first_picture(
+                        name
+                    )
+                except CloudCamError as err:
+                    LOGGER.debug("The start of clip %s could not be fetched: %s", name, err)
+                    return web.Response(status=HTTPStatus.NOT_FOUND)
+                jpeg = await async_jpeg(hass, frame, THUMBNAIL_WIDTH, None)
+                if jpeg is None:
+                    return web.Response(status=HTTPStatus.INTERNAL_SERVER_ERROR)
+
+                def _keep() -> None:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    beside = path.with_suffix(".new")
+                    beside.write_bytes(jpeg)
+                    beside.replace(path)
+                    _prune(path, THUMBNAIL_FILES)
+
+                await hass.async_add_executor_job(_keep)
+        return web.FileResponse(
+            path,
+            headers={
+                "Content-Type": THUMBNAIL_MIME_TYPE,
+                "Cache-Control": f"private, max-age={THUMBNAIL_MAX_AGE}",
+            },
+        )

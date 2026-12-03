@@ -52,6 +52,14 @@ CLIP_TIMEOUT: Final = 120.0
 CLIP_NAME_RE: Final = re.compile(r"(\d{1,10})-(\d{1,10})-(\d{1,10})")
 # The frame rate taken for a clip whose name gives no length.
 CLIP_FRAME_RATE_DEFAULT: Final = 30.0
+# The most of a clip's start that is read in search of the end of its first
+# picture: the camera keeps no key frame larger than half of this.
+CLIP_START_MAX_BYTES: Final = 2 * 1024 * 1024
+# H.264 with start codes: what begins a unit, where its kind is found, and
+# the kind that is a slice of a key frame.
+H264_START_CODE: Final = b"\x00\x00\x01"
+H264_KIND_MASK: Final = 0x1F
+H264_KIND_KEY_SLICE: Final = 5
 MILLISECONDS: Final = 1000
 
 type Zone = tuple[int, int, int, int]
@@ -325,6 +333,28 @@ class CloudCamClip:
         if not self.milliseconds or not self.frames:
             return CLIP_FRAME_RATE_DEFAULT
         return self.frames * MILLISECONDS / self.milliseconds
+
+
+def first_picture_end(h264: bytes | bytearray) -> int | None:
+    """Return where a clip's first picture ends, or None if that is not in the data yet.
+
+    A clip begins with a key frame: the two parameter sets, then the key
+    frame's slices. Whatever unit comes after those slices belongs to the
+    second picture.
+    """
+    seen_key_slice = False
+    at = h264.find(H264_START_CODE)
+    while at >= 0:
+        kind_at = at + len(H264_START_CODE)
+        if kind_at >= len(h264):
+            return None
+        if h264[kind_at] & H264_KIND_MASK == H264_KIND_KEY_SLICE:
+            seen_key_slice = True
+        elif seen_key_slice:
+            # A start code may be written with one more zero in front.
+            return at - 1 if at and h264[at - 1] == 0 else at
+        at = h264.find(H264_START_CODE, kind_at)
+    return None
 
 
 def clip_from_name(name: str, size: int) -> CloudCamClip:
@@ -899,6 +929,51 @@ class CloudCamClient:
             "GET", f"{PATH_CLIPS}/{name}", timeout=CLIP_TIMEOUT
         )
         return response.content
+
+    async def get_clip_first_picture(self, name: str) -> bytes:
+        """Return the start of a clip, as far as its first picture goes.
+
+        The camera has no request for a part of a clip. The whole clip is
+        asked for and the connection is closed as soon as the first picture
+        is here, which the camera takes as the end of the download.
+        """
+        if not CLIP_NAME_RE.fullmatch(name):
+            raise CloudCamResponseError("Not a clip's name")
+        path = f"{PATH_CLIPS}/{name}"
+        start = bytearray()
+        try:
+            async with (
+                self._lock,
+                self._client.stream(
+                    "GET",
+                    f"{self._base_url}{path}",
+                    headers={"Connection": "close"},
+                    auth=self._auth,
+                    timeout=httpx2.Timeout(REQUEST_TIMEOUT, connect=CONNECT_TIMEOUT),
+                ) as response,
+            ):
+                if response.status_code == HTTPStatus.UNAUTHORIZED:
+                    raise CloudCamAuthError(
+                        "The camera rejected the user name or password"
+                    )
+                if response.status_code != HTTPStatus.OK:
+                    raise CloudCamResponseError(
+                        f"GET {path} answered {response.status_code}",
+                        response.status_code,
+                    )
+                async for part in response.aiter_bytes():
+                    start += part
+                    end = first_picture_end(start)
+                    if end is not None:
+                        return bytes(start[:end])
+                    if len(start) >= CLIP_START_MAX_BYTES:
+                        raise CloudCamResponseError(
+                            f"No end of a first picture at the start of {path}"
+                        )
+        except (httpx2.HTTPError, httpx2.InvalidURL) as err:
+            raise CloudCamConnectionError(str(err) or type(err).__name__) from err
+        # The clip ended first: a clip of one picture is all first picture.
+        return bytes(start)
 
     async def get_snapshot(self) -> bytes:
         """Return the stream's latest key frame: a small H.264 file of one picture."""

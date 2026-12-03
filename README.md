@@ -169,8 +169,11 @@ on the camera's own storage, so they are made whether or not Home Assistant,
 the network or the Wi-Fi is there at that moment.
 
 They appear in Home Assistant's **Media** browser under **Cloud Cam**, one
-folder per camera, newest first. A clip is fetched from the camera and put
-into an MP4 file when you open it; nothing is encoded again.
+folder per camera, newest first, each with a small picture of how it begins.
+For that picture Home Assistant fetches only the start of the clip, the first
+time the clip is shown, and keeps the picture. The clip itself is fetched
+from the camera and put into an MP4 file when you open it; nothing is encoded
+again.
 
 The clips take as much of the camera's storage as **Recording space** says
 (200 MB to begin with, which is roughly half an hour of busy daylight

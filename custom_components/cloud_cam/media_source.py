@@ -2,8 +2,9 @@
 
 A camera with recording switched on keeps clips of motion on its own storage
 (plain H.264, exactly its stream's data). Here they appear in the media
-browser, one folder per camera, newest first. A clip is fetched from the
-camera and put into an MP4 file only when somebody opens it.
+browser, one folder per camera, newest first, each with a small picture of
+how it begins. A clip is fetched from the camera and put into an MP4 file
+only when somebody opens it.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from .api import CLIP_NAME_RE, CloudCamClip, CloudCamError
-from .clips import CLIP_MIME_TYPE, clip_url
+from .clips import CLIP_MIME_TYPE, clip_thumbnail_url, clip_url
 from .const import API_WITH_CLIPS, DOMAIN
 from .coordinator import CloudCamConfigEntry
 
@@ -120,6 +121,7 @@ class CloudCamMediaSource(MediaSource):
                     title=_title(clip),
                     can_play=True,
                     can_expand=False,
+                    thumbnail=clip_thumbnail_url(entry.entry_id, clip.name),
                 )
                 for clip in clips
             ],

@@ -4,6 +4,12 @@ What changed in each version of the integration. Each release on GitHub carries 
 
 The camera's firmware has its own releases and its own list: see the [firmware repository](https://github.com/NuckOfChorris/amazon-cloud-cam-firmware/blob/main/CHANGELOG.md). Entities appear only when the camera's firmware has what they need, so a newer integration always works with older firmware.
 
+## 0.15.0
+
+3 December 2026
+
+- **Clips have pictures.** In the Media browser each clip shows a small picture of how it begins, in place of the plain icon. Home Assistant fetches only the start of a clip for it (a few hundred kilobytes, not the whole clip), the first time the clip is shown, and keeps the picture. It works with every firmware that records clips; nothing changes on the camera.
+
 ## 0.14.0
 
 2 December 2026
