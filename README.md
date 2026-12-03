@@ -38,12 +38,14 @@ One device per camera, with these entities:
 | Privacy | Switch | On: no picture and no microphone (see below) |
 | Record motion | Switch | On: the camera keeps a clip of every movement on its own storage (see Recording below) |
 | Recording space | Number | How much of the camera's own storage its clips of motion may fill, 20 to 400 MB (200 to begin with). When that is full the oldest clips are deleted to make room for new ones |
+| Recording space used | Sensor | How much of **Recording space** the clips on the camera take now, in the same megabytes |
+| Clips | Sensor | How many clips the camera keeps |
 | Night vision active | Binary sensor | On while the picture is in night vision, whoever chose it |
 | Illuminance | Sensor | The camera's light sensor, in lux |
 | Front light | Light | The front light as a small lamp, in any colour and brightness |
 | Siren | Siren | A siren, an alarm or a chime from the camera's speaker |
 | Flip picture, Mirror picture | Switch | Upside down, left to right. Both together turn the picture half round, for a camera hung from a ceiling |
-| Bitrate | Number | The video's target in kbit/s, 200 to 8000 |
+| Bitrate | Number | How much data a second the video may take, in kbit/s, 200 to 8000. The camera's encoder aims for it when the picture is busy and stays well below it when little moves. Higher: a sharper picture when things move, larger clips, more for the Wi-Fi to carry. Lower: the opposite, with blocks showing in movement first |
 | Frame rate | Number | Frames a second, 1 to 30 |
 | Key frame distance | Number | How often the video carries a complete picture (a key frame); the frames between only describe what changed. In frames, 5 to 300; 30 to begin with, which at 30 frames a second is one a second. Smaller: a viewer gets a picture sooner after opening the stream and a glitch clears sooner, at the cost of quality for the same bitrate. Larger: better quality or less data, but a slower start |
 | Temperature, Last restart | Sensor | Diagnostics: the camera's board temperature, and when it last started |
@@ -132,8 +134,8 @@ discovery. The address and the login can also be changed by hand with
   changed), how often it is asked about motion (2 seconds), how long the
   siren sounds when no duration is given (30 seconds), and whether Home
   Assistant keeps the camera's clock right.
-- **Motion zones**: areas of the picture in which the camera ignores motion
-  (see Motion below).
+- **Motion zones**: areas of the picture in which the camera ignores motion,
+  drawn on its picture or typed (see Motion below).
 - **Upload a firmware file**, **Add a Wi-Fi network**, **Remove a Wi-Fi
   network**: see the sections below. Each is offered only if the camera's
   firmware supports it.
@@ -150,11 +152,20 @@ vision. While the detector is not running (for example during a restart of
 the stream) the sensor shows *Unknown*.
 
 To keep a road, a tree in the wind or a television from setting it off,
-give the camera up to four **motion zones** to ignore (**Configure > Motion
-zones**). Each is a rectangle in per cent of the picture, written as `left,
-top, width, height`: `0, 0, 100, 25` is the top quarter. The **Motion level**
-sensor shows how much the detector sees, which helps when choosing zones and
-a sensitivity.
+give the camera up to four **motion zones** to ignore. **Configure > Motion
+zones** has a link, **Draw the zones on the camera's picture**: it opens a
+page that shows the picture as it is now. Drag on the picture to draw a
+zone, drag a zone to move it, drag its corners and edges to change its size,
+then **Save**. It works with a mouse and with a finger. The page also shows
+what the detector sees at the moment, so a zone can be tried at once: save
+it, move where it is, and the level should stay low.
+
+The page is for administrators and is at `/cloud-cam-zones` in your Home
+Assistant (with one camera it opens that camera, with several it asks
+which). The zones can still be typed in the dialog: each is a rectangle in
+per cent of the picture, written as `left, top, width, height`, so `0, 0,
+100, 25` is the top quarter. The **Motion level** sensor shows how much the
+detector sees, which helps when choosing zones and a sensitivity.
 
 Motion is not object recognition: it cannot tell a person from a cat or a
 moving shadow. Use it as a trigger, or pair the camera with an NVR such as

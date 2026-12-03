@@ -28,4 +28,7 @@ async def async_get_config_entry_diagnostics(
         "info": async_redact_data(asdict(coordinator.info), TO_REDACT),
         "status": asdict(coordinator.data),
         "health": None if coordinator.health is None else asdict(coordinator.health),
+        "recording": (
+            None if coordinator.recording is None else asdict(coordinator.recording)
+        ),
     }

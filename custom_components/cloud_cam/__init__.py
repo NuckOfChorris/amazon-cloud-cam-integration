@@ -15,6 +15,7 @@ from .coordinator import (
     CloudCamMotionCoordinator,
 )
 from .restart import async_check_restart
+from .zones import async_setup_zones_editor
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
@@ -35,9 +36,10 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up what all cameras share: where their clips and the clips' pictures are handed out."""
+    """Set up what all cameras share: their clips, the clips' pictures, the zones page."""
     hass.http.register_view(CloudCamClipView())
     hass.http.register_view(CloudCamClipThumbnailView())
+    await async_setup_zones_editor(hass)
     return True
 
 

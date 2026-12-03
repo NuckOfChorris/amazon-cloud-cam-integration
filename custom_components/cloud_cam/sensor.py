@@ -25,7 +25,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
-from .const import API_WITH_PICTURE, API_WITH_SOUNDS, API_WITH_WIFI
+from .const import API_WITH_CLIPS, API_WITH_PICTURE, API_WITH_SOUNDS, API_WITH_WIFI
 from .coordinator import (
     CloudCamConfigEntry,
     CloudCamCoordinator,
@@ -58,7 +58,34 @@ class CloudCamSensorEntityDescription(SensorEntityDescription):
     exists_fn: Callable[[CloudCamCoordinator], bool] = lambda coordinator: True
 
 
+# The camera counts its recording space in megabytes of 1024 x 1024 bytes.
+BYTES_PER_MEGABYTE = 1024 * 1024
+
 SENSORS: tuple[CloudCamSensorEntityDescription, ...] = (
+    CloudCamSensorEntityDescription(
+        key="recording_used",
+        translation_key="recording_used",
+        state_class=SensorStateClass.MEASUREMENT,
+        # The unit of "Recording space", counted as the camera counts it,
+        # so that the two can be read side by side.
+        native_unit_of_measurement=UnitOfInformation.MEGABYTES,
+        suggested_display_precision=1,
+        value_fn=lambda coordinator: (
+            None
+            if coordinator.recording is None
+            else round(coordinator.recording.used / BYTES_PER_MEGABYTE, 1)
+        ),
+        min_api=API_WITH_CLIPS,
+    ),
+    CloudCamSensorEntityDescription(
+        key="clips",
+        translation_key="clips",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda coordinator: (
+            None if coordinator.recording is None else coordinator.recording.clips
+        ),
+        min_api=API_WITH_CLIPS,
+    ),
     CloudCamSensorEntityDescription(
         key="light_level",
         device_class=SensorDeviceClass.ILLUMINANCE,

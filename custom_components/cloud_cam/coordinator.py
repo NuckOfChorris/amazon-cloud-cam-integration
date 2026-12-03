@@ -26,10 +26,12 @@ from .api import (
     CloudCamHealth,
     CloudCamInfo,
     CloudCamMotion,
+    CloudCamRecording,
     CloudCamStatus,
     CloudCamWifi,
 )
 from .const import (
+    API_WITH_CLIPS,
     API_WITH_PICTURE,
     API_WITH_WIFI,
     CLOCK_TOLERANCE,
@@ -94,6 +96,8 @@ class CloudCamCoordinator(DataUpdateCoordinator[CloudCamStatus]):
     # firmware reports them. None when it does not, or when that read failed.
     health: CloudCamHealth | None = None
     wifi: CloudCamWifi | None = None
+    # How much it has recorded, from firmware that records.
+    recording: CloudCamRecording | None = None
     _reads_since_info: int = 0
 
     def __init__(self, hass: HomeAssistant, entry: CloudCamConfigEntry) -> None:
@@ -157,7 +161,12 @@ class CloudCamCoordinator(DataUpdateCoordinator[CloudCamStatus]):
         None of this may fail the read of the camera's values: a camera that
         answers /status is there.
         """
-        self.health = self.wifi = None
+        self.health = self.wifi = self.recording = None
+        if self.info.api >= API_WITH_CLIPS:
+            try:
+                self.recording = await self.client.get_recording()
+            except CloudCamError as err:
+                LOGGER.debug("The camera's clips could not be counted: %s", err)
         if self.info.api >= API_WITH_WIFI:
             try:
                 self.wifi = await self.client.get_wifi()

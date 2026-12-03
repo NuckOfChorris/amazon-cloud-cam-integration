@@ -4,6 +4,13 @@ What changed in each version of the integration. Each release on GitHub carries 
 
 The camera's firmware has its own releases and its own list: see the [firmware repository](https://github.com/NuckOfChorris/amazon-cloud-cam-firmware/blob/main/CHANGELOG.md). Entities appear only when the camera's firmware has what they need, so a newer integration always works with older firmware.
 
+## 0.16.0
+
+3 December 2026
+
+- **Motion zones are drawn on the picture.** **Configure > Motion zones** now has a link to a page that shows the camera's picture: drag on it to draw a zone, drag a zone to move it, drag its corners and edges to change its size, then Save. Mouse or finger. The page shows what the detector sees at the moment, for trying a zone at once. Typing the numbers still works.
+- **Recording space used** and **Clips**, two new sensors (firmware that records clips): how much of the recording space the clips take, and how many there are.
+
 ## 0.15.0
 
 3 December 2026

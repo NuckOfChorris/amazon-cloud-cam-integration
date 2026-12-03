@@ -357,6 +357,16 @@ def first_picture_end(h264: bytes | bytearray) -> int | None:
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class CloudCamRecording:
+    """How much the camera has recorded: what /clips says about all clips together."""
+
+    # Clips on the camera.
+    clips: int
+    # Bytes they take, of the megabytes that the recording space allows.
+    used: int
+
+
 def clip_from_name(name: str, size: int) -> CloudCamClip:
     """Return what a clip's name says about it. Raises ValueError for another name."""
     match = CLIP_NAME_RE.fullmatch(name)
@@ -920,6 +930,16 @@ class CloudCamClient:
                 f"Unexpected answer from {PATH_CLIPS}"
             ) from err
         return sorted(clips, key=lambda clip: clip.start, reverse=True)
+
+    async def get_recording(self) -> CloudCamRecording:
+        """Return how many clips the camera keeps and how much room they take."""
+        data = await self._get_json(PATH_CLIPS)
+        try:
+            return CloudCamRecording(clips=len(data["clips"]), used=int(data["used"]))
+        except (KeyError, TypeError, ValueError) as err:
+            raise CloudCamResponseError(
+                f"Unexpected answer from {PATH_CLIPS}"
+            ) from err
 
     async def get_clip(self, name: str) -> bytes:
         """Return a clip as the camera keeps it: H.264 with start codes."""

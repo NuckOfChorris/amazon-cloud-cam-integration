@@ -147,7 +147,7 @@
       },
       "motion_zones": {
         "title": "Motion zones",
-        "description": "Areas of the picture in which the camera ignores motion: a road, a tree in the wind, a television. Each zone is a rectangle, written as four whole numbers in per cent of the picture: left, top, width, height. For example `0, 0, 100, 25` is the top quarter and `60, 50, 40, 50` the bottom right corner. Leave a field empty for no zone there.",
+        "description": "Areas of the picture in which the camera ignores motion: a road, a tree in the wind, a television.\n\n**[Draw the zones on the camera's picture]({editor})**\n\nOr type them here. Each zone is a rectangle, written as four whole numbers in per cent of the picture: left, top, width, height. For example `0, 0, 100, 25` is the top quarter and `60, 50, 40, 50` the bottom right corner. Leave a field empty for no zone there.",
         "data": {
           "zone_1": "Zone 1",
           "zone_2": "Zone 2",
@@ -283,6 +283,12 @@
       },
       "tmp_used": {
         "name": "RAM disk used"
+      },
+      "recording_used": {
+        "name": "Recording space used"
+      },
+      "clips": {
+        "name": "Clips"
       },
       "wifi_network": {
         "name": "Wi-Fi network"

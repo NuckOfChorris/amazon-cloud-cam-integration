@@ -41,6 +41,7 @@ from homeassistant.helpers.selector import (
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .restart import async_check_restart, async_restart_home_assistant
+from .zones import zones_editor_path
 from .api import (
     format_zone,
     parse_zone,
@@ -682,6 +683,9 @@ class CloudCamOptionsFlow(OptionsFlowWithReload):
                 ),
                 suggested,
             ),
+            description_placeholders={
+                "editor": zones_editor_path(self.config_entry.entry_id)
+            },
             errors=errors,
         )
 
