@@ -759,7 +759,11 @@ class CloudCamOptionsFlow(OptionsFlowWithReload):
     ) -> ConfigFlowResult:
         """Ask for the polling interval."""
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            # Beside these the entry keeps options that have no field here
+            # (the archive's size and age, set by their entities).
+            return self.async_create_entry(
+                data={**self.config_entry.options, **user_input}
+            )
         return self.async_show_form(
             step_id="settings",
             data_schema=self.add_suggested_values_to_schema(

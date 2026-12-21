@@ -7,8 +7,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
+from .archive import CloudCamArchive, async_forget
 from .clips import CloudCamClipThumbnailView, CloudCamClipView
-from .const import API_WITH_MOTION, CONF_RTSP_PORT, DOMAIN
+from .const import API_WITH_ARCHIVE, API_WITH_MOTION, CONF_RTSP_PORT, DOMAIN
 from .coordinator import (
     CloudCamConfigEntry,
     CloudCamCoordinator,
@@ -59,6 +60,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: CloudCamConfigEntry) -> 
         # detector is not answering yet is still a camera.
         await coordinator.motion.async_refresh()
 
+    if coordinator.info.api >= API_WITH_ARCHIVE:
+        # Home Assistant keeps the camera's clips when the camera's own
+        # setting says so: looked at after every read of the camera.
+        coordinator.archive = CloudCamArchive(hass, entry, coordinator)
+        await coordinator.archive.async_load()
+        entry.async_on_unload(
+            coordinator.async_add_listener(coordinator.archive.async_start)
+        )
+        coordinator.archive.async_start()
+
     entry.runtime_data = coordinator
     # Installed since Home Assistant started? Then say that it wants a restart.
     async_check_restart(hass)
@@ -68,3 +79,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: CloudCamConfigEntry) -> 
 async def async_unload_entry(hass: HomeAssistant, entry: CloudCamConfigEntry) -> None:
     """Unload a camera."""
     await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
+    if entry.runtime_data.archive is not None:
+        # The camera then records to its own storage until we are back.
+        await entry.runtime_data.archive.async_leave()
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: CloudCamConfigEntry) -> None:
+    """Forget what was remembered of a camera that is removed; its kept clips stay."""
+    await async_forget(hass, entry.entry_id)

@@ -19,6 +19,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .archive import CloudCamArchive
 from .api import (
     CloudCamAuthError,
     CloudCamClient,
@@ -98,6 +99,9 @@ class CloudCamCoordinator(DataUpdateCoordinator[CloudCamStatus]):
     wifi: CloudCamWifi | None = None
     # How much it has recorded, from firmware that records.
     recording: CloudCamRecording | None = None
+    # Its clips kept in Home Assistant: set at set-up when the camera's
+    # firmware can record for a collector.
+    archive: CloudCamArchive | None = None
     _reads_since_info: int = 0
 
     def __init__(self, hass: HomeAssistant, entry: CloudCamConfigEntry) -> None:

@@ -4,7 +4,9 @@ The camera keeps a clip as plain H.264, exactly the data of its stream. A
 browser wants an MP4 file. The first view here fetches a clip from the camera
 when it is asked for, has ffmpeg put it into an MP4 file without encoding
 anything again, and keeps the last few such files in the system's temporary
-directory.
+directory. A clip that is in the camera's archive in Home Assistant
+(archive.py) is handed out from there, with its picture: the camera is not
+asked, and need not be there.
 
 The second view gives the media browser a picture to show for a clip: the
 clip's first picture, made small. For that only the start of the clip is
@@ -15,7 +17,6 @@ pictures are kept in the same directory.
 from __future__ import annotations
 
 import asyncio
-from asyncio.subprocess import DEVNULL, PIPE
 from contextlib import suppress
 from http import HTTPStatus
 from pathlib import Path
@@ -24,14 +25,15 @@ from typing import Final
 
 from aiohttp import web
 
-from homeassistant.components.ffmpeg import get_ffmpeg_manager
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from .api import CLIP_NAME_RE, CloudCamError, clip_from_name
-from .const import API_WITH_CLIPS, DOMAIN, LOGGER
+from .archive import archive_directory, archived_clip_path, async_archived_picture
+from .const import API_WITH_CLIPS, CLIP_THUMBNAIL_WIDTH, DOMAIN, LOGGER
 from .picture import async_jpeg
+from .remux import async_remux
 
 CLIP_MIME_TYPE: Final = "video/mp4"
 CLIP_URL: Final = "/api/cloud_cam/clip/{entry_id}/{name}.mp4"
@@ -45,15 +47,11 @@ CLIP_SUFFIX: Final = ".mp4"
 THUMBNAIL_MIME_TYPE: Final = "image/jpeg"
 THUMBNAIL_URL: Final = "/api/cloud_cam/clip_thumbnail/{entry_id}/{name}.jpg"
 THUMBNAIL_SUFFIX: Final = ".jpg"
-THUMBNAIL_WIDTH: Final = 320
+THUMBNAIL_WIDTH: Final = CLIP_THUMBNAIL_WIDTH
 THUMBNAIL_FILES: Final = 500
 # How long a browser may keep a clip's picture without asking again: a clip
 # never changes. Seconds.
 THUMBNAIL_MAX_AGE: Final = 24 * 60 * 60
-# Seconds ffmpeg gets to put a clip into an MP4 file.
-REMUX_TIMEOUT: Final = 60.0
-# An MP4 file a browser can begin to play before it has all of it.
-MP4_FLAGS: Final = "frag_keyframe+empty_moov+default_base_moof"
 
 
 def clip_url(entry_id: str, name: str) -> str:
@@ -96,62 +94,27 @@ def _entry_with_clips(hass: HomeAssistant, entry_id: str, name: str):
     return entry
 
 
-async def _async_remux(
-    hass: HomeAssistant, h264: bytes, frame_rate: float, target: Path
-) -> bool:
-    """Put a clip's H.264 into an MP4 file with ffmpeg; False if that fails."""
-    beside = target.with_suffix(".new")
-    await hass.async_add_executor_job(
-        lambda: target.parent.mkdir(parents=True, exist_ok=True)
-    )
-    try:
-        process = await asyncio.create_subprocess_exec(
-            get_ffmpeg_manager(hass).binary,
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            # The data carries no times: the clip's name gave its frame rate.
-            "-r",
-            f"{frame_rate:.3f}",
-            "-f",
-            "h264",
-            "-i",
-            "pipe:0",
-            "-c",
-            "copy",
-            "-movflags",
-            MP4_FLAGS,
-            "-f",
-            "mp4",
-            str(beside),
-            stdin=PIPE,
-            stdout=DEVNULL,
-            stderr=DEVNULL,
-        )
-    except OSError as err:
-        LOGGER.debug("ffmpeg could not be started for a clip: %s", err)
-        return False
-    try:
-        async with asyncio.timeout(REMUX_TIMEOUT):
-            await process.communicate(h264)
-    except TimeoutError:
-        return False
-    finally:
-        # Still running here means a timeout or a cancelled request.
-        if process.returncode is None:
-            with suppress(ProcessLookupError):
-                process.kill()
-            await process.wait()
-    if process.returncode != 0:
-        return False
+async def _async_archived(
+    hass: HomeAssistant, entry_id: str, name: str, picture: bool = False
+) -> Path | None:
+    """Return a clip's file in the camera's archive, or its picture's; None if not there.
 
-    def _finish() -> None:
-        beside.replace(target)
-        _prune(target)
-
-    await hass.async_add_executor_job(_finish)
-    return True
+    The camera's entry need not be set up for this: what is kept is there
+    while the camera is away.
+    """
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if (
+        entry is None
+        or entry.domain != DOMAIN
+        or not entry.unique_id
+        or not CLIP_NAME_RE.fullmatch(name)
+    ):
+        return None
+    directory = archive_directory(hass, entry.unique_id)
+    if picture:
+        return await async_archived_picture(hass, directory, name)
+    path = archived_clip_path(directory, name)
+    return path if await hass.async_add_executor_job(path.is_file) else None
 
 
 class CloudCamClipView(HomeAssistantView):
@@ -170,6 +133,9 @@ class CloudCamClipView(HomeAssistantView):
     ) -> web.StreamResponse:
         """Hand out the clip, fetching it from the camera if it is not kept."""
         hass: HomeAssistant = request.app["hass"]
+        archived = await _async_archived(hass, entry_id, name)
+        if archived is not None:
+            return web.FileResponse(archived, headers={"Content-Type": CLIP_MIME_TYPE})
         entry = _entry_with_clips(hass, entry_id, name)
         if entry is None:
             return web.Response(status=HTTPStatus.NOT_FOUND)
@@ -182,8 +148,9 @@ class CloudCamClipView(HomeAssistantView):
                 except CloudCamError as err:
                     LOGGER.debug("The clip %s could not be fetched: %s", name, err)
                     return web.Response(status=HTTPStatus.NOT_FOUND)
-                if not await _async_remux(hass, h264, clip.frame_rate, path):
+                if not await async_remux(hass, h264, clip.frame_rate, path):
                     return web.Response(status=HTTPStatus.INTERNAL_SERVER_ERROR)
+                await hass.async_add_executor_job(_prune, path)
         return web.FileResponse(path, headers={"Content-Type": CLIP_MIME_TYPE})
 
 
@@ -204,6 +171,13 @@ class CloudCamClipThumbnailView(HomeAssistantView):
     ) -> web.StreamResponse:
         """Hand out the picture, making it from the clip's start if it is not kept."""
         hass: HomeAssistant = request.app["hass"]
+        headers = {
+            "Content-Type": THUMBNAIL_MIME_TYPE,
+            "Cache-Control": f"private, max-age={THUMBNAIL_MAX_AGE}",
+        }
+        archived = await _async_archived(hass, entry_id, name, picture=True)
+        if archived is not None:
+            return web.FileResponse(archived, headers=headers)
         entry = _entry_with_clips(hass, entry_id, name)
         if entry is None:
             return web.Response(status=HTTPStatus.NOT_FOUND)
@@ -229,10 +203,4 @@ class CloudCamClipThumbnailView(HomeAssistantView):
                     _prune(path, THUMBNAIL_FILES)
 
                 await hass.async_add_executor_job(_keep)
-        return web.FileResponse(
-            path,
-            headers={
-                "Content-Type": THUMBNAIL_MIME_TYPE,
-                "Cache-Control": f"private, max-age={THUMBNAIL_MAX_AGE}",
-            },
-        )
+        return web.FileResponse(path, headers=headers)

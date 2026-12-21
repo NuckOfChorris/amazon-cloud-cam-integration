@@ -7,8 +7,8 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .api import NIGHT_VISION_MODES, SECOND_SIZES
-from .const import API_WITH_SECOND_STREAM
+from .api import NIGHT_VISION_MODES, RECORD_TO_MODES, SECOND_SIZES
+from .const import API_WITH_ARCHIVE, API_WITH_SECOND_STREAM
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
 
@@ -23,6 +23,36 @@ async def async_setup_entry(
     async_add_entities([CloudCamNightVisionSelect(coordinator)])
     if coordinator.info.api >= API_WITH_SECOND_STREAM:
         async_add_entities([CloudCamSecondSizeSelect(coordinator)])
+    if coordinator.info.api >= API_WITH_ARCHIVE:
+        async_add_entities([CloudCamRecordToSelect(coordinator)])
+
+
+class CloudCamRecordToSelect(CloudCamEntity, SelectEntity):
+    """Where the camera's clips go: its own storage, Home Assistant, or both.
+
+    "collector" is the camera's word for whoever fetches its clips; here
+    that is Home Assistant, and the option is shown under that name. With
+    it the camera keeps a clip in its memory until Home Assistant has it.
+    """
+
+    _attr_translation_key = "record_to"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_options = list(RECORD_TO_MODES)
+
+    def __init__(self, coordinator: CloudCamCoordinator) -> None:
+        """Set up the select."""
+        super().__init__(coordinator, "record_to")
+
+    @property
+    def current_option(self) -> str | None:
+        """Return the camera's own setting."""
+        return self.coordinator.data.record_to
+
+    async def async_select_option(self, option: str) -> None:
+        """Send the new place to the camera."""
+        await self.coordinator.async_write(
+            self.coordinator.client.set_record_to(option)
+        )
 
 
 class CloudCamSecondSizeSelect(CloudCamEntity, SelectEntity):

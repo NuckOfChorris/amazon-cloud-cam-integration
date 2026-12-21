@@ -25,7 +25,13 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
-from .const import API_WITH_CLIPS, API_WITH_PICTURE, API_WITH_SOUNDS, API_WITH_WIFI
+from .const import (
+    API_WITH_ARCHIVE,
+    API_WITH_CLIPS,
+    API_WITH_PICTURE,
+    API_WITH_SOUNDS,
+    API_WITH_WIFI,
+)
 from .coordinator import (
     CloudCamConfigEntry,
     CloudCamCoordinator,
@@ -85,6 +91,28 @@ SENSORS: tuple[CloudCamSensorEntityDescription, ...] = (
             None if coordinator.recording is None else coordinator.recording.clips
         ),
         min_api=API_WITH_CLIPS,
+    ),
+    CloudCamSensorEntityDescription(
+        key="archive_used",
+        translation_key="archive_used",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfInformation.MEGABYTES,
+        suggested_display_precision=1,
+        value_fn=lambda coordinator: (
+            None
+            if coordinator.archive is None or coordinator.archive.used is None
+            else round(coordinator.archive.used / BYTES_PER_MEGABYTE, 1)
+        ),
+        min_api=API_WITH_ARCHIVE,
+    ),
+    CloudCamSensorEntityDescription(
+        key="archive_clips",
+        translation_key="archive_clips",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda coordinator: (
+            None if coordinator.archive is None else coordinator.archive.count
+        ),
+        min_api=API_WITH_ARCHIVE,
     ),
     CloudCamSensorEntityDescription(
         key="light_level",

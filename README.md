@@ -40,6 +40,13 @@ One device per camera, with these entities:
 | Recording space | Number | How much of the camera's own storage its clips of motion may fill, 20 to 400 MB (200 to begin with). When that is full the oldest clips are deleted to make room for new ones |
 | Recording space used | Sensor | How much of **Recording space** the clips on the camera take now, in the same megabytes |
 | Clips | Sensor | How many clips the camera keeps |
+| Record to | Select | Firmware 1.11 and later. Where clips of motion are kept: **Camera storage**, **Home Assistant** or **Both** (see Keeping clips in Home Assistant below) |
+| Fall back to camera storage | Switch | Firmware 1.11 and later. With **Record to** on Home Assistant: on (as it is to begin with), the camera records to its own storage while Home Assistant is away and hands the clips over afterwards; off, clips wait in the camera's memory whether or not anyone fetches them |
+| Recording memory | Number | Firmware 1.11 and later. How much of the camera's memory clips may take while they wait for Home Assistant, 16 to 64 MB (32 to begin with) |
+| Archive size | Number | How much room the clips kept in Home Assistant may take for this camera, in GB (1 to begin with). When that is full the oldest are deleted |
+| Archive age limit | Number | After how many days a clip kept in Home Assistant is deleted (365 to begin with), if the size limit has not removed it before |
+| Archive used | Sensor | How much room this camera's clips take in Home Assistant, in MB |
+| Archived clips | Sensor | How many of this camera's clips Home Assistant keeps |
 | Night vision active | Binary sensor | On while the picture is in night vision, whoever chose it |
 | Illuminance | Sensor | The camera's light sensor, in lux |
 | Front light | Light | The front light as a small lamp, in any colour and brightness |
@@ -74,7 +81,8 @@ from 3, the two infrared entities from 4, the two Wi-Fi sensors from 5,
 Motion, Motion sensitivity and Motion level from 6, and everything from
 Privacy down in the table from 7; motion zones and stream-free still
 pictures need 8, recording 9, the last five rows of the table 10, and the
-three rows about the second stream 11, **Sound advance** 12. With older firmware they are simply not created; after a firmware update the integration sets the camera up again and
+three rows about the second stream 11, **Sound advance** 12, and the seven
+rows from **Record to** to **Archived clips** 14. With older firmware they are simply not created; after a firmware update the integration sets the camera up again and
 they appear.
 
 ### The front light
@@ -191,6 +199,54 @@ The clips take as much of the camera's storage as **Recording space** says
 (200 MB to begin with, which is roughly half an hour of busy daylight
 picture); when that is used up the oldest clips are deleted. Use **Motion
 zones** and **Motion sensitivity** to decide what counts as movement.
+
+### Keeping clips in Home Assistant
+
+With firmware 1.11 and later, **Record to** says where the clips are kept.
+**Record motion** stays the switch for recording as a whole.
+
+| Record to | What the camera does | What Home Assistant does |
+|---|---|---|
+| Camera storage | Records to its own storage, as described above | Nothing: clips are played from the camera |
+| Home Assistant | Records into its memory and writes nothing to its storage | Fetches each finished clip, keeps it, and deletes it from the camera |
+| Both | Records to its own storage, as described above | Copies each finished clip and leaves the camera's copy alone |
+
+The clips Home Assistant keeps are MP4 files with a small picture each, in
+`cloud_cam/cloudcam-<last six of the camera's id>/` under Home Assistant's
+media folder (`/media` on Home Assistant OS). They are ordinary files: they
+can be copied, and they stay when the camera is away, is replaced or is
+removed from Home Assistant. The **Media** browser shows them together with
+whatever is still on the camera, one list per camera, newest first.
+
+**Archive size** and **Archive age limit** say how much is kept, per camera:
+when the clips take more room than the size, the oldest are deleted, and a
+clip older than the age limit is deleted whatever room there is. The newest
+clip is never deleted for room alone. Both can be changed at any time.
+
+Clips are fetched in the background each time Home Assistant reads the
+camera (every 30 seconds unless you changed it), oldest first, so a clip is
+in Home Assistant within a minute or so of its end. A clip counts as kept
+once its whole file is here; only then is anything deleted from the camera.
+
+What to know about **Home Assistant** as the place:
+
+- The camera holds clips in memory until they are fetched: at most
+  **Recording memory**, and one clip at most half of that, so a long event
+  becomes several clips that follow each other without a gap. Clips still in
+  memory are lost if the camera restarts or loses power.
+- Home Assistant tells the camera that it is there each time it reads it.
+  When that stops (Home Assistant restarting, the network down), the camera
+  records to its own storage instead, and Home Assistant fetches those clips
+  when it is back. **Fall back to camera storage** switches this off; clips
+  then stay in memory, and the oldest go when it is full.
+- Clips that are on the camera's storage when you choose **Home Assistant**
+  are fetched as well and then deleted from the camera. Choose **Both** if
+  the camera should keep its copies.
+- Home Assistant's own backups include the media folder only if you tell
+  them to.
+
+With older firmware the three camera-side entities are not created and
+clips stay on the camera, as before.
 
 ## Privacy
 

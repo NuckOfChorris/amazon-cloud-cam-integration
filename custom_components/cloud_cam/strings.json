@@ -252,6 +252,15 @@
       },
       "sound_advance": {
         "name": "Sound advance"
+      },
+      "record_memory": {
+        "name": "Recording memory"
+      },
+      "archive_size": {
+        "name": "Archive size"
+      },
+      "archive_days": {
+        "name": "Archive age limit"
       }
     },
     "select": {
@@ -268,6 +277,14 @@
         "state": {
           "640x360": "640 x 360",
           "1280x720": "1280 x 720"
+        }
+      },
+      "record_to": {
+        "name": "Record to",
+        "state": {
+          "camera": "Camera storage",
+          "collector": "Home Assistant",
+          "both": "Both"
         }
       }
     },
@@ -310,6 +327,12 @@
       },
       "watchdog_last": {
         "name": "Last self-recovery action"
+      },
+      "archive_used": {
+        "name": "Archive used"
+      },
+      "archive_clips": {
+        "name": "Archived clips"
       }
     },
     "siren": {
@@ -359,6 +382,9 @@
       },
       "second_stream": {
         "name": "Second stream"
+      },
+      "record_fallback": {
+        "name": "Fall back to camera storage"
       }
     },
     "update": {

@@ -30,6 +30,8 @@ from .api import (
     KEY_FRAME_DISTANCE_MIN,
     MIC_VOLUME_MAX,
     MOTION_SENSITIVITY_MAX,
+    RECORD_MEMORY_MAX,
+    RECORD_MEMORY_MIN,
     RECORD_SPACE_MAX,
     RECORD_SPACE_MIN,
     SECOND_BITRATE_MAX,
@@ -43,12 +45,22 @@ from .api import (
     CloudCamStatus,
 )
 from .const import (
+    API_WITH_ARCHIVE,
     API_WITH_CLIPS,
     API_WITH_INFRARED,
     API_WITH_MOTION,
     API_WITH_PICTURE,
     API_WITH_SECOND_STREAM,
     API_WITH_SOUND_ADVANCE,
+    ARCHIVE_SIZE_STEP,
+    CONF_ARCHIVE_DAYS,
+    CONF_ARCHIVE_SIZE,
+    DEFAULT_ARCHIVE_DAYS,
+    DEFAULT_ARCHIVE_SIZE,
+    MAX_ARCHIVE_DAYS,
+    MAX_ARCHIVE_SIZE,
+    MIN_ARCHIVE_DAYS,
+    MIN_ARCHIVE_SIZE,
 )
 from .coordinator import CloudCamConfigEntry, CloudCamCoordinator
 from .entity import CloudCamEntity
@@ -168,6 +180,19 @@ NUMBERS: tuple[CloudCamNumberEntityDescription, ...] = (
         min_api=API_WITH_CLIPS,
     ),
     CloudCamNumberEntityDescription(
+        key="record_memory",
+        translation_key="record_memory",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.BOX,
+        native_min_value=RECORD_MEMORY_MIN,
+        native_max_value=RECORD_MEMORY_MAX,
+        native_step=VOLUME_STEP,
+        native_unit_of_measurement=UnitOfInformation.MEGABYTES,
+        value_fn=lambda status: status.record_memory,
+        set_fn=CloudCamClient.set_record_memory,
+        min_api=API_WITH_ARCHIVE,
+    ),
+    CloudCamNumberEntityDescription(
         key="second_frame_rate",
         translation_key="second_frame_rate",
         entity_category=EntityCategory.CONFIG,
@@ -220,6 +245,90 @@ async def async_setup_entry(
         for description in NUMBERS
         if coordinator.info.api >= description.min_api
     )
+    if coordinator.archive is not None:
+        async_add_entities(
+            CloudCamArchiveNumber(coordinator, description)
+            for description in ARCHIVE_NUMBERS
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class CloudCamArchiveNumberEntityDescription(NumberEntityDescription):
+    """A setting of the archive in Home Assistant: its option and its default."""
+
+    option: str
+    default: float
+
+
+ARCHIVE_NUMBERS: tuple[CloudCamArchiveNumberEntityDescription, ...] = (
+    CloudCamArchiveNumberEntityDescription(
+        key="archive_size",
+        translation_key="archive_size",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.BOX,
+        native_min_value=MIN_ARCHIVE_SIZE,
+        native_max_value=MAX_ARCHIVE_SIZE,
+        native_step=ARCHIVE_SIZE_STEP,
+        native_unit_of_measurement=UnitOfInformation.GIGABYTES,
+        option=CONF_ARCHIVE_SIZE,
+        default=DEFAULT_ARCHIVE_SIZE,
+    ),
+    CloudCamArchiveNumberEntityDescription(
+        key="archive_days",
+        translation_key="archive_days",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.BOX,
+        native_min_value=MIN_ARCHIVE_DAYS,
+        native_max_value=MAX_ARCHIVE_DAYS,
+        native_step=VOLUME_STEP,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        option=CONF_ARCHIVE_DAYS,
+        default=DEFAULT_ARCHIVE_DAYS,
+    ),
+)
+
+
+class CloudCamArchiveNumber(CloudCamEntity, NumberEntity):
+    """A setting of the archive that Home Assistant keeps for the camera.
+
+    Not a value of the camera's: it is kept with the camera's entry in Home
+    Assistant, and the archive follows it at once.
+    """
+
+    entity_description: CloudCamArchiveNumberEntityDescription
+
+    def __init__(
+        self,
+        coordinator: CloudCamCoordinator,
+        description: CloudCamArchiveNumberEntityDescription,
+    ) -> None:
+        """Set up the number."""
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def available(self) -> bool:
+        """Return True: the archive is Home Assistant's, there without the camera."""
+        return True
+
+    @property
+    def native_value(self) -> float:
+        """Return the entry's option, or what holds without one."""
+        return self.coordinator.config_entry.options.get(
+            self.entity_description.option, self.entity_description.default
+        )
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Keep the new value with the entry and tidy the archive by it."""
+        entry = self.coordinator.config_entry
+        if self.entity_description.option == CONF_ARCHIVE_DAYS:
+            value = round(value)
+        self.hass.config_entries.async_update_entry(
+            entry, options={**entry.options, self.entity_description.option: value}
+        )
+        self.async_write_ha_state()
+        if self.coordinator.archive is not None:
+            await self.coordinator.archive.async_tidy()
 
 
 class CloudCamNumber(CloudCamEntity, NumberEntity):

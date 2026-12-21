@@ -1,10 +1,12 @@
 """Media source for the Cloud Cam integration: the clips a camera has recorded.
 
-A camera with recording switched on keeps clips of motion on its own storage
-(plain H.264, exactly its stream's data). Here they appear in the media
-browser, one folder per camera, newest first, each with a small picture of
-how it begins. A clip is fetched from the camera and put into an MP4 file
-only when somebody opens it.
+A camera with recording switched on keeps clips of motion (plain H.264,
+exactly its stream's data), and Home Assistant can keep them for it
+(archive.py). Here both appear in the media browser as one list, one folder
+per camera, newest first, each with a small picture of how it begins. A clip
+that Home Assistant keeps is played from its file, whether the camera is
+there or not; one that only the camera has is fetched from it and put into
+an MP4 file when somebody opens it.
 """
 
 from __future__ import annotations
@@ -17,14 +19,14 @@ from homeassistant.components.media_source import (
     PlayMedia,
     Unresolvable,
 )
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .api import CLIP_NAME_RE, CloudCamClip, CloudCamError
+from .api import CLIP_NAME_RE, CloudCamClip, CloudCamError, clip_from_name
+from .archive import archive_directory, read_archive
 from .clips import CLIP_MIME_TYPE, clip_thumbnail_url, clip_url
 from .const import API_WITH_CLIPS, DOMAIN
-from .coordinator import CloudCamConfigEntry
 
 MILLISECONDS = 1000
 
@@ -40,8 +42,16 @@ def _title(clip: CloudCamClip) -> str:
     return f"{began:%Y-%m-%d %H:%M:%S} ({round(clip.milliseconds / MILLISECONDS)} s)"
 
 
+def _records(entry: ConfigEntry) -> bool:
+    """Return whether a camera is set up and its firmware records."""
+    return (
+        entry.state is ConfigEntryState.LOADED
+        and entry.runtime_data.info.api >= API_WITH_CLIPS
+    )
+
+
 class CloudCamMediaSource(MediaSource):
-    """The clips of motion that the cameras keep."""
+    """The clips of motion that the cameras keep, and those kept for them."""
 
     name = "Cloud Cam"
 
@@ -50,26 +60,31 @@ class CloudCamMediaSource(MediaSource):
         super().__init__(DOMAIN)
         self.hass = hass
 
-    def _cameras(self) -> list[CloudCamConfigEntry]:
-        """Return the cameras that are set up and whose firmware records."""
-        return [
-            entry
-            for entry in self.hass.config_entries.async_entries(DOMAIN)
-            if entry.state is ConfigEntryState.LOADED
-            and entry.runtime_data.info.api >= API_WITH_CLIPS
-        ]
+    async def _async_archived(self, entry: ConfigEntry) -> list[str]:
+        """Return the names of the clips Home Assistant keeps for a camera."""
+        if not entry.unique_id:
+            return []
+        clips = await self.hass.async_add_executor_job(
+            read_archive, archive_directory(self.hass, entry.unique_id)
+        )
+        return [clip.name for clip in clips]
 
     async def async_resolve_media(self, item: MediaSourceItem) -> PlayMedia:
         """Return where a clip can be played from."""
         entry_id, _, name = (item.identifier or "").partition("/")
-        if not CLIP_NAME_RE.fullmatch(name) or entry_id not in (
-            entry.entry_id for entry in self._cameras()
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        if (
+            entry is None
+            or entry.domain != DOMAIN
+            or not CLIP_NAME_RE.fullmatch(name)
+            or not (_records(entry) or name in await self._async_archived(entry))
         ):
             raise Unresolvable("No such clip")
         return PlayMedia(clip_url(entry_id, name), CLIP_MIME_TYPE)
 
     async def async_browse_media(self, item: MediaSourceItem) -> BrowseMediaSource:
         """Return the cameras, or one camera's clips."""
+        entries = self.hass.config_entries.async_entries(DOMAIN)
         if not item.identifier:
             return BrowseMediaSource(
                 domain=DOMAIN,
@@ -90,19 +105,34 @@ class CloudCamMediaSource(MediaSource):
                         can_play=False,
                         can_expand=True,
                     )
-                    for entry in self._cameras()
+                    for entry in entries
+                    if _records(entry) or await self._async_archived(entry)
                 ],
             )
         entry = next(
-            (entry for entry in self._cameras() if entry.entry_id == item.identifier),
-            None,
+            (entry for entry in entries if entry.entry_id == item.identifier), None
         )
         if entry is None:
             raise Unresolvable("No such camera")
-        try:
-            clips = await entry.runtime_data.client.get_clips()
-        except CloudCamError as err:
-            raise Unresolvable(f"The camera did not give its clips: {err}") from err
+        names = set(await self._async_archived(entry))
+        if _records(entry):
+            try:
+                names.update(
+                    clip.name for clip in await entry.runtime_data.client.get_clips()
+                )
+            except CloudCamError as err:
+                # What Home Assistant keeps is shown without the camera.
+                if not names:
+                    raise Unresolvable(
+                        f"The camera did not give its clips: {err}"
+                    ) from err
+        elif not names:
+            raise Unresolvable("No such camera")
+        clips = sorted(
+            (clip_from_name(name, 0) for name in names),
+            key=lambda clip: clip.start,
+            reverse=True,
+        )
         return BrowseMediaSource(
             domain=DOMAIN,
             identifier=entry.entry_id,

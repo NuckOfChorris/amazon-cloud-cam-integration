@@ -11,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import SOUND_KINDS
 from .const import (
+    API_WITH_ARCHIVE,
     API_WITH_CLIPS,
     API_WITH_INFRARED,
     API_WITH_PICTURE,
@@ -43,6 +44,8 @@ async def async_setup_entry(
         )
     if coordinator.info.api >= API_WITH_CLIPS:
         async_add_entities([CloudCamRecord(coordinator)])
+    if coordinator.info.api >= API_WITH_ARCHIVE:
+        async_add_entities([CloudCamRecordFallback(coordinator)])
     if coordinator.info.api >= API_WITH_SECOND_STREAM:
         async_add_entities([CloudCamSecondStream(coordinator)])
     if coordinator.info.api >= API_WITH_SOUNDS:
@@ -189,11 +192,47 @@ class CloudCamListenFor(CloudCamEntity, SwitchEntity):
         )
 
 
-class CloudCamRecord(CloudCamEntity, SwitchEntity):
-    """Whether the camera keeps clips of motion on its own storage.
+class CloudCamRecordFallback(CloudCamEntity, SwitchEntity):
+    """Whether clips go to the camera's storage while Home Assistant is away.
 
-    On: while something moves, the picture is also written to a clip on the
-    camera, from just before the movement until ten seconds after it. The
+    It matters only with "Record to" at Home Assistant. On: a clip that
+    begins while Home Assistant has not been heard from is written to the
+    camera's storage, and Home Assistant takes it from there when it is
+    back. Off: such a clip stays in the camera's memory, where the oldest
+    make room for the newest and a restart of the camera loses them.
+    """
+
+    _attr_translation_key = "record_fallback"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: CloudCamCoordinator) -> None:
+        """Set up the switch."""
+        super().__init__(coordinator, "record_fallback")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the camera's own setting."""
+        return self.coordinator.data.record_fallback
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Let clips go to the camera's storage while Home Assistant is away."""
+        await self.coordinator.async_write(
+            self.coordinator.client.set_record_fallback(True)
+        )
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Keep clips in the camera's memory whatever happens."""
+        await self.coordinator.async_write(
+            self.coordinator.client.set_record_fallback(False)
+        )
+
+
+class CloudCamRecord(CloudCamEntity, SwitchEntity):
+    """Whether the camera records clips of motion.
+
+    On: while something moves, the picture is also written to a clip, from
+    just before the movement until ten seconds after it. Where the clip goes
+    is the camera's setting "Record to" (its own storage without one). The
     clips are in the media browser; the oldest make room for the newest.
     """
 

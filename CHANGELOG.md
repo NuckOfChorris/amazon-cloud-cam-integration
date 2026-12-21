@@ -4,6 +4,18 @@ What changed in each version of the integration. Each release on GitHub carries 
 
 The camera's firmware has its own releases and its own list: see the [firmware repository](https://github.com/NuckOfChorris/amazon-cloud-cam-firmware/blob/main/CHANGELOG.md). Entities appear only when the camera's firmware has what they need, so a newer integration always works with older firmware.
 
+## 0.18.0
+
+21 December 2026
+
+- **Clips can be kept in Home Assistant** (firmware 1.11 and later). A new select, **Record to**, says where clips of motion are kept: **Camera storage** (as before), **Home Assistant** or **Both**. Home Assistant fetches each finished clip in the background and keeps it as an MP4 file with a small picture in `cloud_cam/cloudcam-<last six of the camera's id>/` under its media folder.
+- Set to **Home Assistant**, the camera records into its memory and writes nothing to its storage; each clip is deleted from the camera once Home Assistant has all of it. Clips already on the camera's storage are fetched and deleted too. Set to **Both**, the camera keeps its copies and clears them in its own time.
+- **Fall back to camera storage** (switch, on to begin with): while Home Assistant is away the camera records to its own storage, and the clips are handed over when it is back.
+- **Recording memory** (number): how much of the camera's memory clips may take while they wait, 16 to 64 MB.
+- **Archive size** and **Archive age limit** (numbers): how much Home Assistant keeps per camera, 1 GB and 365 days to begin with. The oldest clips go when the size is reached, and any clip goes when it is older than the limit.
+- **Archive used** and **Archived clips** (sensors).
+- The **Media** browser shows one list per camera with the clips kept in Home Assistant and those still on the camera together. Kept clips play from their file, also while the camera is away.
+
 ## 0.17.0
 
 3 December 2026

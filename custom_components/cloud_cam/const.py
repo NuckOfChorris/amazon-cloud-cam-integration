@@ -57,6 +57,36 @@ API_WITH_SECOND_STREAM: Final = 11
 # picture: /sound-advance.
 API_WITH_SOUND_ADVANCE: Final = 12
 
+# From this version on the camera can keep clips for a collector: /record-to,
+# /record-fallback, /record-memory, /collector, and "where" in /clips. Home
+# Assistant is that collector (archive.py).
+API_WITH_ARCHIVE: Final = 14
+
+# The archive of a camera's clips in Home Assistant: how many gigabytes it
+# may take and how many days a clip is kept, whichever ends a clip first.
+CONF_ARCHIVE_SIZE: Final = "archive_size"
+CONF_ARCHIVE_DAYS: Final = "archive_days"
+DEFAULT_ARCHIVE_SIZE: Final = 1.0
+MIN_ARCHIVE_SIZE: Final = 0.1
+MAX_ARCHIVE_SIZE: Final = 1000.0
+ARCHIVE_SIZE_STEP: Final = 0.1
+DEFAULT_ARCHIVE_DAYS: Final = 365
+MIN_ARCHIVE_DAYS: Final = 1
+MAX_ARCHIVE_DAYS: Final = 3650
+# Where it lies: this folder of Home Assistant's media directory, with one
+# folder per camera inside, named as the camera names itself: this prefix
+# and the last digits of its id.
+ARCHIVE_DIR: Final = "cloud_cam"
+ARCHIVE_FOLDER_PREFIX: Final = "cloudcam-"
+ARCHIVE_FOLDER_ID_DIGITS: Final = 6
+# The camera is told that its collector is there for this many reads of its
+# status ahead, and never for less than this many seconds.
+COLLECTOR_READS: Final = 3
+COLLECTOR_SECONDS_AT_LEAST: Final = 60
+# A clip's small picture for the media browser: how wide it is made (pixels;
+# the height follows the picture's shape).
+CLIP_THUMBNAIL_WIDTH: Final = 320
+
 # Claiming: Home Assistant gives an unclaimed camera a login of its own making.
 CLAIM_USERNAME: Final = "hass"
 # Bytes of randomness in the password (it comes out about 43 characters long).

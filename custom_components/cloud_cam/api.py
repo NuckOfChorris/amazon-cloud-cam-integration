@@ -46,6 +46,22 @@ SNAPSHOT_TIMEOUT: Final = 15.0
 # Megabytes of its storage that a camera's clips may take.
 RECORD_SPACE_MIN: Final = 20
 RECORD_SPACE_MAX: Final = 400
+# Megabytes of its memory that clips kept for a collector may take.
+RECORD_MEMORY_MIN: Final = 16
+RECORD_MEMORY_MAX: Final = 64
+# Where the camera puts a clip, as it names the three ways: its own storage;
+# its memory, from which a collector (Home Assistant) fetches each clip and
+# deletes it; or its storage, from which a collector copies.
+RECORD_TO_CAMERA: Final = "camera"
+RECORD_TO_COLLECTOR: Final = "collector"
+RECORD_TO_BOTH: Final = "both"
+RECORD_TO_MODES: Final = (RECORD_TO_CAMERA, RECORD_TO_COLLECTOR, RECORD_TO_BOTH)
+# Where a clip lies on the camera, as its list says.
+CLIP_IN_MEMORY: Final = "memory"
+CLIP_ON_STORAGE: Final = "storage"
+# Seconds for which a collector may say that it is there.
+COLLECTOR_SECONDS_MIN: Final = 10
+COLLECTOR_SECONDS_MAX: Final = 3600
 # Seconds the camera gets to hand over a clip (tens of megabytes).
 CLIP_TIMEOUT: Final = 120.0
 # A clip's name: seconds since 1970 at its start, frames, milliseconds long.
@@ -111,6 +127,10 @@ PATH_SNAPSHOT: Final = "/snapshot"
 PATH_RECORD: Final = "/record"
 PATH_RECORD_SPACE: Final = "/record-space"
 PATH_CLIPS: Final = "/clips"
+PATH_RECORD_TO: Final = "/record-to"
+PATH_RECORD_FALLBACK: Final = "/record-fallback"
+PATH_RECORD_MEMORY: Final = "/record-memory"
+PATH_COLLECTOR: Final = "/collector"
 PATH_SSH: Final = "/ssh"
 PATH_SOUND_ADVANCE: Final = "/sound-advance"
 # Milliseconds by which the camera marks the stream's sound earlier.
@@ -281,6 +301,13 @@ class CloudCamStatus:
     # Whether motion is recorded on the camera, and the megabytes for it.
     record: bool | None = None
     record_space: int | None = None
+    # Not reported before api 14: None then.
+    # Where clips go (one of RECORD_TO_MODES), whether they go to the
+    # camera's storage while no collector is there, and the megabytes of
+    # memory for clips that wait for a collector.
+    record_to: str | None = None
+    record_fallback: bool | None = None
+    record_memory: int | None = None
     # Not reported before api 10: None then.
     # Maintenance access (the SSH server) as set, and whether it runs for an
     # hour because the button was pressed three times.
@@ -326,6 +353,9 @@ class CloudCamClip:
     milliseconds: int
     # Bytes on the camera.
     size: int
+    # CLIP_IN_MEMORY or CLIP_ON_STORAGE; None from firmware that only has
+    # the storage (before api 14).
+    where: str | None = None
 
     @property
     def frame_rate(self) -> float:
@@ -363,19 +393,48 @@ class CloudCamRecording:
 
     # Clips on the camera.
     clips: int
-    # Bytes they take, of the megabytes that the recording space allows.
+    # Bytes those on its storage take, of the megabytes that the recording
+    # space allows.
     used: int
+    # Bytes those in its memory take; None from firmware that keeps none there.
+    memory_used: int | None = None
+    # The clips themselves, newest first.
+    items: tuple[CloudCamClip, ...] = ()
 
 
-def clip_from_name(name: str, size: int) -> CloudCamClip:
+def clip_from_name(name: str, size: int, where: str | None = None) -> CloudCamClip:
     """Return what a clip's name says about it. Raises ValueError for another name."""
     match = CLIP_NAME_RE.fullmatch(name)
     if match is None:
         raise ValueError(name)
     start, frames, milliseconds = (int(part) for part in match.groups())
     return CloudCamClip(
-        name=name, start=start, frames=frames, milliseconds=milliseconds, size=size
+        name=name,
+        start=start,
+        frames=frames,
+        milliseconds=milliseconds,
+        size=size,
+        where=where,
     )
+
+
+def _clips(data: dict[str, Any]) -> list[CloudCamClip]:
+    """Return the clips in the camera's list, newest first.
+
+    Raises KeyError, TypeError or ValueError for a list that is not one.
+    """
+    clips = []
+    for item in data["clips"]:
+        where = item.get("where")
+        with suppress(ValueError):
+            clips.append(
+                clip_from_name(
+                    str(item["name"]),
+                    int(item["bytes"]),
+                    None if where is None else str(where),
+                )
+            )
+    return sorted(clips, key=lambda clip: clip.start, reverse=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -772,6 +831,9 @@ class CloudCamClient:
                 motion_zones_max=_optional(data, "motion_zones_max", int),
                 record=_optional(data, "record", bool),
                 record_space=_optional(data, "record_space", int),
+                record_to=_optional(data, "record_to", str),
+                record_fallback=_optional(data, "record_fallback", bool),
+                record_memory=_optional(data, "record_memory", int),
                 ssh=_optional(data, "ssh", bool),
                 ssh_button=_optional(data, "ssh_button", bool),
                 button_pressed=_optional(data, "button_pressed", bool),
@@ -883,6 +945,35 @@ class CloudCamClient:
         """Set how many megabytes the camera's clips may take."""
         await self._put_text(PATH_RECORD_SPACE, str(megabytes))
 
+    async def set_record_to(self, mode: str) -> None:
+        """Set where the camera puts its clips: one of RECORD_TO_MODES."""
+        if mode not in RECORD_TO_MODES:
+            raise CloudCamResponseError("Not a place for clips")
+        await self._put_text(PATH_RECORD_TO, mode)
+
+    async def set_record_fallback(self, on: bool) -> None:
+        """Let clips go to the camera's storage while no collector is there, or not."""
+        await self._put_text(PATH_RECORD_FALLBACK, "on" if on else "off")
+
+    async def set_record_memory(self, megabytes: int) -> None:
+        """Set how many megabytes of memory the clips for a collector may take."""
+        await self._put_text(PATH_RECORD_MEMORY, str(megabytes))
+
+    async def set_collector(self, seconds: int) -> None:
+        """Tell the camera that a collector of its clips is there for so long.
+
+        0: it leaves. The camera keeps clips in its memory only while one is there.
+        """
+        if seconds and not COLLECTOR_SECONDS_MIN <= seconds <= COLLECTOR_SECONDS_MAX:
+            raise CloudCamResponseError("Not a time a collector can say")
+        await self._put_text(PATH_COLLECTOR, str(seconds))
+
+    async def delete_clip(self, name: str) -> None:
+        """Delete a clip from the camera."""
+        if not CLIP_NAME_RE.fullmatch(name):
+            raise CloudCamResponseError("Not a clip's name")
+        await self._request("DELETE", f"{PATH_CLIPS}/{name}")
+
     async def set_sound_advance(self, milliseconds: int) -> None:
         """Set how much earlier the stream's sound is marked against the picture."""
         await self._put_text(PATH_SOUND_ADVANCE, str(milliseconds))
@@ -924,23 +1015,25 @@ class CloudCamClient:
     async def get_clips(self) -> list[CloudCamClip]:
         """Return the clips the camera keeps, newest first."""
         data = await self._get_json(PATH_CLIPS)
-        clips = []
         try:
-            for item in data["clips"]:
-                with suppress(ValueError):
-                    clips.append(clip_from_name(str(item["name"]), int(item["bytes"])))
-        except (KeyError, TypeError, ValueError) as err:
+            return _clips(data)
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(
                 f"Unexpected answer from {PATH_CLIPS}"
             ) from err
-        return sorted(clips, key=lambda clip: clip.start, reverse=True)
 
     async def get_recording(self) -> CloudCamRecording:
         """Return how many clips the camera keeps and how much room they take."""
         data = await self._get_json(PATH_CLIPS)
         try:
-            return CloudCamRecording(clips=len(data["clips"]), used=int(data["used"]))
-        except (KeyError, TypeError, ValueError) as err:
+            items = tuple(_clips(data))
+            return CloudCamRecording(
+                clips=len(items),
+                used=int(data["used"]),
+                memory_used=_optional(data, "memory_used", int),
+                items=items,
+            )
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
             raise CloudCamResponseError(
                 f"Unexpected answer from {PATH_CLIPS}"
             ) from err
